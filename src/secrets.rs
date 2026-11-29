@@ -120,9 +120,25 @@ impl KeyringSecretStore {
         }
     }
 
-    fn entry(&self) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(&self.service, &self.account)
-            .map_err(|err| format!("system keychain unavailable: {}", err))
+    fn entry(&self) -> Result<keyring_core::Entry, String> {
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        {
+            use keyring_core::api::CredentialStoreApi;
+            // Preserve the keyring v3 key descriptions, including existing entries.
+            #[cfg(target_os = "linux")]
+            let store = linux_keyutils_keyring_store::Store::new_with_configuration(
+                &std::collections::HashMap::from([("prefix", "keyring-rs:")]),
+            );
+            #[cfg(target_os = "macos")]
+            let store = apple_native_keyring_store::keychain::Store::new();
+            #[cfg(windows)]
+            let store = windows_native_keyring_store::Store::new();
+            store
+                .and_then(|s| s.build(&self.service, &self.account, None))
+                .map_err(|err| format!("system keychain unavailable: {err}"))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        Err("system keychain unavailable on this platform".into())
     }
 }
 
@@ -188,7 +204,7 @@ impl SecretStore for KeyringSecretStore {
     fn get_secret(&self) -> Result<Option<String>, String> {
         match self.entry()?.get_password() {
             Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(err) => Err(format!("failed to read the system keychain: {}", err)),
         }
     }
@@ -196,7 +212,7 @@ impl SecretStore for KeyringSecretStore {
     fn delete_secret(&self) -> Result<(), String> {
         match self.entry()?.delete_credential() {
             Ok(()) => Ok(()),
-            Err(keyring::Error::NoEntry) => Ok(()),
+            Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(err) => Err(format!(
                 "failed to delete the secret from the system keychain: {}",
                 err

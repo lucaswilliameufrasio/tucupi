@@ -446,7 +446,7 @@ fn direct_exit_evidence_digest(
     hash.update(attempt.as_bytes());
     hash.update([u8::from(success)]);
     hash.update(canonical.as_bytes());
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 fn read_direct_exit(directory: &File) -> io::Result<(String, bool)> {
@@ -1063,9 +1063,9 @@ fn fixture_multi_resume_body(
     use sha2::{Digest, Sha256};
     let base = fixture_multi_result_body(attempt, "resume", snapshot, postimage);
     format!(
-        "{}prior={:x}\n",
+        "{}prior={}\n",
         base.replacen("multi-resume-v2", "multi-resume-v3", 1),
-        Sha256::digest(prior)
+        hex::encode(Sha256::digest(prior))
     )
 }
 
@@ -1095,7 +1095,7 @@ fn fixture_multi_result_body(
     postimage: &[u8],
 ) -> String {
     use sha2::{Digest, Sha256};
-    format!("tucupi-fixture-multi-{kind}-v2\nattempt={attempt}\nsnapshot={:x}\npostimage={:x}\nsynthetic-two-file=observed\n", Sha256::digest(snapshot), Sha256::digest(postimage))
+    format!("tucupi-fixture-multi-{kind}-v2\nattempt={attempt}\nsnapshot={}\npostimage={}\nsynthetic-two-file=observed\n", hex::encode(Sha256::digest(snapshot)), hex::encode(Sha256::digest(postimage)))
 }
 
 #[cfg(feature = "codex-fixture")]
@@ -1330,8 +1330,8 @@ fn fixture_single_result_body(
 ) -> String {
     use sha2::{Digest, Sha256};
     match postimage {
-        None => format!("tucupi-fixture-rollback-v2\nattempt={attempt}\nsnapshot={:x}\nsynthetic-one-file=observed\n", Sha256::digest(snapshot)),
-        Some(value) => format!("tucupi-fixture-rollback-v3\nattempt={attempt}\nsnapshot={:x}\npostimage={:x}\nsynthetic-one-file=observed\n", Sha256::digest(snapshot), fixture_single_postimage_digest(value)),
+        None => format!("tucupi-fixture-rollback-v2\nattempt={attempt}\nsnapshot={}\nsynthetic-one-file=observed\n", hex::encode(Sha256::digest(snapshot))),
+        Some(value) => format!("tucupi-fixture-rollback-v3\nattempt={attempt}\nsnapshot={}\npostimage={}\nsynthetic-one-file=observed\n", hex::encode(Sha256::digest(snapshot)), hex::encode(fixture_single_postimage_digest(value))),
     }
 }
 
@@ -1344,8 +1344,8 @@ fn fixture_single_resume_body(
 ) -> String {
     use sha2::{Digest, Sha256};
     match postimage {
-        None => format!("tucupi-fixture-resume-v2\nattempt={attempt}\nsnapshot={:x}\nprior={:x}\nsynthetic-target=observed\n", Sha256::digest(snapshot), Sha256::digest(prior)),
-        Some(value) => format!("tucupi-fixture-resume-v3\nattempt={attempt}\nsnapshot={:x}\npostimage={:x}\nprior={:x}\nsynthetic-target=observed\n", Sha256::digest(snapshot), fixture_single_postimage_digest(value), Sha256::digest(prior)),
+        None => format!("tucupi-fixture-resume-v2\nattempt={attempt}\nsnapshot={}\nprior={}\nsynthetic-target=observed\n", hex::encode(Sha256::digest(snapshot)), hex::encode(Sha256::digest(prior))),
+        Some(value) => format!("tucupi-fixture-resume-v3\nattempt={attempt}\nsnapshot={}\npostimage={}\nprior={}\nsynthetic-target=observed\n", hex::encode(Sha256::digest(snapshot)), hex::encode(fixture_single_postimage_digest(value)), hex::encode(Sha256::digest(prior))),
     }
 }
 

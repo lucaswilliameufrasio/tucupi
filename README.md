@@ -6,7 +6,7 @@ Tucupi scans your local project dependencies and globally installed packages acr
 
 ## 🚀 Getting Started
 
-Install from source with [Rust](https://rustup.rs/) (CI tests Rust 1.96), then scan the current project:
+Install from source with [Rust](https://rustup.rs/) (CI tests Rust 1.100.1), then scan the current project:
 
 ```sh
 cargo install --git https://github.com/lucaswilliameufrasio/tucupi

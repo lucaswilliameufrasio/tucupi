@@ -94,7 +94,7 @@ pub async fn observe_same_connection(unit: &str, runtime: &Path) -> io::Result<U
     }
     let address = format!("unix:path={}/bus", runtime.display());
     let work = async {
-        let connection = zbus::connection::Builder::address(address.as_str())?
+        let connection = zbus::connection::Builder::address(address.as_str())
             .build()
             .await?;
         let credentials = connection
@@ -136,7 +136,7 @@ pub async fn observe_same_connection(unit: &str, runtime: &Path) -> io::Result<U
             "org.freedesktop.systemd1.Manager",
         )
         .await?;
-        let path: zbus::zvariant::OwnedObjectPath = manager.call("GetUnit", &(unit,)).await?;
+        let path: zbus::OwnedObjectPath = manager.call("GetUnit", &(unit,)).await?;
         let unit_proxy = zbus::Proxy::new(
             &connection,
             owner.as_str(),

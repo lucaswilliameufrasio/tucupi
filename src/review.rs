@@ -3446,7 +3446,7 @@ mod tests {
         postimage_digest.update(b"modified fixture");
         assert_eq!(
             result,
-            format!("tucupi-fixture-rollback-v3\n{attempt_line}\nsnapshot={:x}\npostimage={:x}\nsynthetic-one-file=observed\n", Sha256::digest(snapshot), postimage_digest.finalize())
+            format!("tucupi-fixture-rollback-v3\n{attempt_line}\nsnapshot={}\npostimage={}\nsynthetic-one-file=observed\n", hex::encode(Sha256::digest(snapshot)), hex::encode(postimage_digest.finalize()))
         );
         assert!(crate::same_user_supervisor::recover_synthetic_attempt(
             &state,
