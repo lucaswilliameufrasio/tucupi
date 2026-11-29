@@ -2,31 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
 
-- Report partial local scans, preserve successful package checks, and reject invalid CLI arguments before entering the TUI.
-- Resolve scoped Deno npm imports in JSONC, report unsupported JSR imports, and use the project Python environment consistently.
-- Bound registry concurrency and distinguish resolved Cargo/npm versions from manifest requirements.
-- Add `check --format json` for CI, Cargo workspace discovery, and OSV auditing of pip's predicted installations.
+### <!-- 0 -->🚀 Features
 
-## 0.4.0
+- Report incomplete checks and audit predicted updates
 
-- Add direct API source review for OpenRouter, OpenAI, Anthropic, DeepSeek, Z.ai and Kimi, with keychain-backed configuration in the TUI.
-- Move TUI shortcuts into a scrollable commands panel opened with `?`.
-- Show inconclusive source reviews separately from vulnerability alerts.
-- Require confirmation when indirect upgrade impacts have not been fully analyzed; show advisory Homebrew and npm dry-run previews in both interfaces.
-- Show an advisory Composer dry-run preview without executing plugins or scripts.
-- Show an advisory pip dry-run preview restricted to binary wheels.
-- Show an advisory dry-run preview for mise upgrades.
-- Show an advisory Dart pub dry-run preview without precompiling executables.
-- Show a partial pacman preview for official Arch packages, explicitly distinguishing it from paru and AUR.
-- Keep the OpenCode, Claude Code and Codex CLI source-review providers disabled pending verified isolation; previous cached agent verdicts are not accepted as safe.
-- Support the on-device Apple Foundation Model as an optional source review provider.
-- Treat model responses without a reason as inconclusive instead of accepting a safe verdict.
-- Translate interactive batch progress, confirmation, and report messages consistently.
-- Localize main-view audit and upgrade status and distinguish unavailable online audits from vulnerabilities.
-- Localize source-review diagnostics, rollback messages and execution guidance; label external details as original.
+### <!-- 10 -->💼 Other
 
+- Update crates and pin Rust 1.100.1
+
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Ignore python cache directories
+
+### <!-- 0 -->🚀 Features
+
+- Add API reviews and safer upgrade workflows
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- Restore cross-platform build and stable recovery test
+- Restrict rollback fixture to Linux tests
+- Preserve tested dependencies and release notes
+- Accept generated release candidate branches
+- Use supported macOS runner for Apple Silicon
+- Cross-compile Apple Silicon on Intel macOS
 
 ### <!-- 0 -->🚀 Features
 
