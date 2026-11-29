@@ -74,6 +74,7 @@ impl GlobalAdapter {
                         current_version: current,
                         latest_version: latest,
                         ecosystem: Ecosystem::Npm,
+                        declaration: None,
                         is_global: true,
                         origin: None,
                     });
@@ -149,6 +150,7 @@ impl GlobalAdapter {
                                         current_version: current,
                                         latest_version: latest,
                                         ecosystem: Ecosystem::Cargo,
+                                        declaration: None,
                                         is_global: true,
                                         origin: None,
                                     });
@@ -209,6 +211,7 @@ impl GlobalAdapter {
                         current_version: current,
                         latest_version: latest,
                         ecosystem: Ecosystem::Npm,
+                        declaration: None,
                         is_global: true,
                         origin: None,
                     });
@@ -261,6 +264,7 @@ impl GlobalAdapter {
                                     current_version: current,
                                     latest_version: latest,
                                     ecosystem: Ecosystem::Npm,
+                                    declaration: None,
                                     is_global: true,
                                     origin: None,
                                 });

@@ -301,7 +301,17 @@ pub fn render(f: &mut Frame, app: &mut App) {
             "{}\n{}\n{}\n{}",
             tf("detail_package", &[&dep.name]),
             tf("detail_ecosystem", &[dep.ecosystem.as_str()]),
-            tf("detail_origin", &[origin_text]),
+            dep.declaration.as_ref().map_or_else(
+                || tf("detail_origin", &[origin_text]),
+                |d| if d.inherited {
+                    format!(
+                        "{} → [workspace.dependencies]: {}",
+                        d.manifest, d.requirement
+                    )
+                } else {
+                    format!("{}: {}", d.manifest, d.requirement)
+                }
+            ),
             tf(
                 "detail_version",
                 &[&dep.current_version, &dep.latest_version]
@@ -488,6 +498,9 @@ pub fn render(f: &mut Frame, app: &mut App) {
     let status_text = match &app.status {
         AppStatus::Scanning => t("status_scanning").to_string(),
         AppStatus::Upgrading(msg) => tf("status_upgrading", &[msg]),
+        _ if !app.scan_issues.is_empty() => {
+            format!("{}: {}", t("scan_incomplete"), app.scan_issues.join("; "))
+        }
         _ => t("status_ready").to_string(),
     };
 
@@ -575,6 +588,8 @@ pub fn render(f: &mut Frame, app: &mut App) {
                     text.push_str("\n\n");
                 }
                 text.push_str(output);
+            } else if let crate::impact::ImpactPreview::PipPlan(changes) = preview {
+                text.push_str(&crate::impact::ImpactPreview::pip_summary(changes));
             } else {
                 text.push_str(t("impact_unavailable"));
             }
@@ -929,6 +944,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };

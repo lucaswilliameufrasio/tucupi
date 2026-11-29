@@ -1,6 +1,94 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
 
+#[cfg(unix)]
+#[test]
+fn ci_checks_project_venv_and_retains_blocks_on_partial_scans() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let python = root.path().join(".venv/bin/python");
+    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+    std::fs::write(&python, "#!/bin/sh\n[ \"$*\" = '-I -m pip list --outdated --format=json' ] || exit 1\nprintf '%s' '[{\"name\":\"fixture\",\"version\":\"1\",\"latest_version\":\"2\"}]'\n").unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(root.path().join("pyproject.toml"), "").unwrap();
+    std::fs::write(
+        root.path().join("tucupi.toml"),
+        "[security]\nblock_vulnerable=true\n",
+    )
+    .unwrap();
+    let cache = root.path().join(".cache/tucupi/vulnerabilities");
+    std::fs::create_dir_all(&cache).unwrap();
+    let mut hash = DefaultHasher::new();
+    "osv-verified-v2:Python:fixture:2".hash(&mut hash);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let record = serde_json::json!({"created_at_secs":timestamp,"value":[{"id":"TEST-123","summary":"","details":"","aliases":[],"sources":["OSV"]}]});
+    std::fs::write(
+        cache.join(format!("{}.json", hash.finish())),
+        record.to_string(),
+    )
+    .unwrap();
+    for code in [2, 3] {
+        if code == 3 {
+            std::fs::write(
+                root.path().join("deno.json"),
+                r#"{"imports":{"unsupported":"jsr:@scope/pkg"}}"#,
+            )
+            .unwrap();
+        }
+        let output = Command::cargo_bin("tucupi")
+            .unwrap()
+            .current_dir(root.path())
+            .env("HOME", root.path())
+            .args(["check", "--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code));
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["blocked"][0]["reason"], "TEST-123");
+        assert_eq!(report["dependencies"][0]["name"], "fixture");
+    }
+}
+
+#[test]
+fn check_json_distinguishes_clean_and_unreadable_manifests() {
+    let dir = tempfile::tempdir().unwrap();
+    for (code, status) in [(0, "ok"), (3, "incomplete")] {
+        if code == 3 {
+            std::fs::write(dir.path().join("package.json"), "{").unwrap();
+        }
+        let output = Command::cargo_bin("tucupi")
+            .unwrap()
+            .args(["check", "--format", "json"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code));
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(json["status"], status);
+        if code == 3 {
+            assert!(json["issues"][0].as_str().unwrap().contains("package.json"));
+        }
+    }
+}
+
+#[test]
+fn invalid_cli_arguments_fail_before_entering_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [vec!["--globla"], vec![".", "."], vec!["missing-directory"]] {
+        Command::cargo_bin("tucupi")
+            .unwrap()
+            .current_dir(dir.path())
+            .args(args)
+            .assert()
+            .failure()
+            .stdout("");
+    }
+}
+
 #[cfg(all(target_os = "linux", feature = "codex-fixture"))]
 #[test]
 fn recovery_status_stays_blocked_after_synthetic_rollback() {

@@ -144,6 +144,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -193,6 +194,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -273,6 +275,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };
@@ -444,6 +447,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -538,6 +542,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -586,8 +591,8 @@ mod impact_tests {
             panic!("unexpected event")
         };
         assert_eq!(finished_attempt, attempt);
-        assert!(result.is_empty());
-        apply_scan_results(&mut screen, finished_attempt, result);
+        assert!(result.dependencies.is_empty());
+        apply_scan_results(&mut screen, finished_attempt, result.dependencies);
         assert!(matches!(&screen, BatchScreen::Select { items, .. } if items.is_empty()));
         apply_scan_results(&mut screen, attempt, vec![dep("duplicate")]);
         apply_scan_results(&mut screen, stale, vec![dep("old")]);
@@ -606,6 +611,7 @@ mod impact_tests {
                     current_version: "1".into(),
                     latest_version: "2".into(),
                     ecosystem: Ecosystem::Cargo,
+                    declaration: None,
                     is_global: false,
                     origin: None,
                 },
@@ -649,6 +655,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -734,6 +741,7 @@ mod impact_tests {
                     current_version: "1".into(),
                     latest_version: "2".into(),
                     ecosystem,
+                    declaration: None,
                     is_global: false,
                     origin: None,
                 },
@@ -1167,6 +1175,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             },
@@ -1241,6 +1250,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             },
@@ -1387,6 +1397,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1527,6 +1538,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             },
@@ -1611,6 +1623,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1707,6 +1720,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1770,6 +1784,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1816,6 +1831,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1848,6 +1864,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1881,6 +1898,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1936,6 +1954,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -1972,6 +1991,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -2034,6 +2054,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             },
@@ -2060,6 +2081,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -2117,6 +2139,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -2172,6 +2195,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };
@@ -2213,6 +2237,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2233,6 +2258,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };
@@ -2315,6 +2341,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -2430,6 +2457,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };
@@ -2496,6 +2524,7 @@ mod impact_tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -2587,6 +2616,7 @@ mod impact_tests {
                         current_version: "1".into(),
                         latest_version: "2".into(),
                         ecosystem: Ecosystem::Cargo,
+                        declaration: None,
                         is_global: false,
                         origin: None,
                     },
@@ -2661,6 +2691,7 @@ mod impact_tests {
                     current_version: "1".into(),
                     latest_version: "2".into(),
                     ecosystem: Ecosystem::Cargo,
+                    declaration: None,
                     is_global: false,
                     origin: None,
                 },
@@ -2704,6 +2735,7 @@ mod impact_tests {
                     current_version: "1".into(),
                     latest_version: "2".into(),
                     ecosystem: Ecosystem::Cargo,
+                    declaration: None,
                     is_global: false,
                     origin: None,
                 },
@@ -2846,6 +2878,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -2929,6 +2962,7 @@ mod impact_tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             },
@@ -2970,6 +3004,7 @@ mod impact_tests {
                     current_version: "1".into(),
                     latest_version: "2".into(),
                     ecosystem: Ecosystem::Cargo,
+                    declaration: None,
                     is_global: false,
                     origin: None,
                 },
@@ -3083,7 +3118,7 @@ struct BatchSecurityResult {
 }
 
 enum BatchEvent {
-    ScanFinished(u64, Vec<Dependency>),
+    ScanFinished(u64, crate::adapters::ScanReport),
     SecurityChecked(usize, u64, BatchSecurityResult),
     ReviewChecked(usize, u64, ReviewReport),
     ReviewFailed(usize, u64),
@@ -3141,7 +3176,7 @@ pub async fn run(
             let mut all_dependencies = check_all_outdated(&scan_dir).await;
             if include_global {
                 let global_deps = check_global_outdated().await;
-                all_dependencies.extend(global_deps);
+                all_dependencies.dependencies.extend(global_deps);
             }
             let _ = scan_tx.send(BatchEvent::ScanFinished(scan_attempt, all_dependencies));
         });
@@ -3154,6 +3189,7 @@ pub async fn run(
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             },
@@ -3185,6 +3221,7 @@ pub async fn run(
     let mut logs_popup_tab = 0usize;
     let mut logs_popup_scroll_back = 0usize;
 
+    let mut scan_warning = String::new();
     let loop_result = (|| -> std::io::Result<()> {
         while running {
             if logs_popup_open && log_tab_indices(&screen).is_empty() {
@@ -3198,6 +3235,18 @@ pub async fn run(
             terminal.draw(|frame| {
                 let terminal_area = frame.area();
                 render_batch(frame, &mut screen);
+                if !scan_warning.is_empty() && !matches!(screen, BatchScreen::Scanning(_)) {
+                    frame.render_widget(
+                        Paragraph::new(scan_warning.as_str())
+                            .style(Style::default().fg(Color::Yellow)),
+                        ratatui::layout::Rect::new(
+                            terminal_area.x,
+                            terminal_area.y,
+                            terminal_area.width,
+                            1,
+                        ),
+                    );
+                }
                 if logs_popup_open {
                     let tab_indices = log_tab_indices(&screen);
                     let tab_names: Vec<String> = tab_indices
@@ -3227,7 +3276,15 @@ pub async fn run(
                         );
                     }
                     BatchEvent::ScanFinished(attempt, all_deps) => {
-                        apply_scan_results(&mut screen, attempt, all_deps);
+                        if matches!(screen,BatchScreen::Scanning(Some(active)) if active == attempt)
+                        {
+                            scan_warning = if all_deps.issues.is_empty() {
+                                String::new()
+                            } else {
+                                format!("{}: {}", t("scan_incomplete"), all_deps.issues.join("; "))
+                            };
+                        }
+                        apply_scan_results(&mut screen, attempt, all_deps.dependencies);
                     }
                     BatchEvent::SecurityChecked(index, attempt, security_result) => {
                         buffer_security_event(
@@ -4371,6 +4428,17 @@ fn handle_key_input(
                 force_mode,
             },
             KeyCode::Enter => {
+                if let Some(reason) = previews.iter().find_map(|(_, p)| p.policy_block(config)) {
+                    for item in &mut items {
+                        if item.selection != SelectionState::None {
+                            item.outcome = ItemOutcome::Blocked(reason.clone());
+                        }
+                    }
+                    return BatchScreen::Report {
+                        items,
+                        scan_error: false,
+                    };
+                }
                 kick_off_security_checks(&mut items, event_tx, config);
                 BatchScreen::Executing {
                     items,
@@ -4462,7 +4530,7 @@ fn begin_rescan(
         let mut all_deps = check_all_outdated(&rescan_dir).await;
         if include_global {
             let global_deps = check_global_outdated().await;
-            all_deps.extend(global_deps);
+            all_deps.dependencies.extend(global_deps);
         }
         let _ = rescan_tx.send(BatchEvent::ScanFinished(attempt, all_deps));
     });
@@ -4549,6 +4617,9 @@ fn render_batch(frame: &mut Frame, screen: &mut BatchScreen) {
                             text.push_str("\n\n");
                         }
                         text.push_str(output);
+                    }
+                    crate::impact::ImpactPreview::PipPlan(plan) => {
+                        text.push_str(&crate::impact::ImpactPreview::pip_summary(plan))
                     }
                     crate::impact::ImpactPreview::Unavailable => {
                         text.push_str(t("impact_unavailable"))

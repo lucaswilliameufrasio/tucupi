@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const EXTERNAL_REQUEST_LIMIT: usize = 8;
+pub(crate) const OSV_QUERY: &str = "https://api.osv.dev/v1/query";
 const VULN_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
 const FRESHNESS_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const PROVENANCE_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
@@ -180,11 +181,10 @@ impl SecurityChecker {
         version: &str,
         ecosystem: Ecosystem,
     ) -> Result<Vec<VulnerabilityInfo>> {
-        self.check_osv_at("https://api.osv.dev/v1/query", name, version, ecosystem)
-            .await
+        self.check_osv_at(OSV_QUERY, name, version, ecosystem).await
     }
 
-    async fn check_osv_at(
+    pub(crate) async fn check_osv_at(
         &self,
         url: &str,
         name: &str,

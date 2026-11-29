@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Report partial local scans, preserve successful package checks, and reject invalid CLI arguments before entering the TUI.
+- Resolve scoped Deno npm imports in JSONC, report unsupported JSR imports, and use the project Python environment consistently.
+- Bound registry concurrency and distinguish resolved Cargo/npm versions from manifest requirements.
+- Add `check --format json` for CI, Cargo workspace discovery, and OSV auditing of pip's predicted installations.
+
 ## 0.4.0
 
 - Add direct API source review for OpenRouter, OpenAI, Anthropic, DeepSeek, Z.ai and Kimi, with keychain-backed configuration in the TUI.

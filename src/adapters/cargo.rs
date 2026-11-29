@@ -1,4 +1,4 @@
-use crate::models::{Dependency, Ecosystem};
+use crate::models::Ecosystem;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::Deserialize;
@@ -8,6 +8,7 @@ use std::time::Duration;
 
 #[derive(Deserialize, Debug)]
 struct CargoToml {
+    workspace: Option<toml::Table>,
     #[serde(default)]
     dependencies: HashMap<String, toml::Value>,
     #[serde(rename = "dev-dependencies", default)]
@@ -29,7 +30,7 @@ impl CargoAdapter {
         Ok(Self { client })
     }
 
-    pub async fn check_outdated(&self, dir: &Path) -> Result<Vec<Dependency>> {
+    pub async fn check_outdated(&self, dir: &Path) -> Result<super::ScanReport> {
         self.check_outdated_from_registry(dir, "https://crates.io/api/v1/crates")
             .await
     }
@@ -38,10 +39,10 @@ impl CargoAdapter {
         &self,
         dir: &Path,
         registry: &str,
-    ) -> Result<Vec<Dependency>> {
+    ) -> Result<super::ScanReport> {
         let cargo_toml_path = dir.join("Cargo.toml");
         if !cargo_toml_path.exists() {
-            return Ok(Vec::new());
+            return Ok(super::ScanReport::default());
         }
 
         let content = tokio::fs::read_to_string(&cargo_toml_path)
@@ -70,73 +71,186 @@ impl CargoAdapter {
         extract(parsed.dev_dependencies);
         extract(parsed.build_dependencies);
 
-        let mut outdated = Vec::new();
-        let mut tasks = Vec::new();
-
-        for (name, current_constraint) in deps_to_check {
-            let client = self.client.clone();
-            let registry = registry.to_owned();
-            tasks.push(tokio::spawn(async move {
-                let url = format!("{registry}/{name}");
-                let response = client.get(&url).send().await;
-                if let Ok(resp) = response {
-                    if resp.status().is_success() {
-                        #[derive(Deserialize)]
-                        struct CrateInfo {
-                            max_version: String,
-                        }
-                        #[derive(Deserialize)]
-                        struct CratesIoResponse {
-                            #[serde(rename = "crate")]
-                            krate: CrateInfo,
-                        }
-                        if let Ok(crates_resp) = resp.json::<CratesIoResponse>().await {
-                            let latest = crates_resp.krate.max_version;
-                            let clean_current =
-                                current_constraint.trim_start_matches(['^', '=', '~']);
-                            let clean_latest = latest.split('+').next().unwrap_or(&latest);
-                            if clean_current != clean_latest && !clean_latest.is_empty() {
-                                let is_newer = if let (Ok(cur), Ok(lat)) = (
-                                    semver::Version::parse(clean_current),
-                                    semver::Version::parse(clean_latest),
-                                ) {
-                                    lat > cur
-                                } else {
-                                    clean_current != clean_latest
-                                };
-
-                                if is_newer {
-                                    return Some(Dependency {
-                                        name,
-                                        current_version: current_constraint,
-                                        latest_version: latest,
-                                        ecosystem: Ecosystem::Cargo,
-                                        is_global: false,
-                                        origin: None,
-                                    });
-                                }
-                            }
-                        }
-                    }
+        let mut report = super::ScanReport::default();
+        let lockpath = dir.join("Cargo.lock");
+        let lock = match tokio::fs::read_to_string(lockpath).await {
+            Ok(content) => match content.parse::<toml::Table>() {
+                Ok(table) => Some(table),
+                Err(_) => {
+                    report.issues.push("Cargo.lock: invalid TOML".into());
+                    None
                 }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                report.issues.push(format!("Cargo.lock: {error}"));
                 None
-            }));
-        }
-
-        for task in tasks {
-            if let Ok(Some(dep)) = task.await {
-                outdated.push(dep);
             }
-        }
-
-        Ok(outdated)
+        };
+        let candidates = if parsed.workspace.is_some() {
+            workspace_candidates(dir, lock.as_ref()).await?
+        } else {
+            deps_to_check
+                .into_iter()
+                .map(|(name, requirement)| {
+                    let resolved = locked_version(lock.as_ref(), &name, &requirement);
+                    super::registry::Candidate {
+                        name,
+                        resolved,
+                        declaration: crate::models::Declaration {
+                            manifest: "Cargo.toml".into(),
+                            inherited: false,
+                            requirement,
+                        },
+                    }
+                })
+                .collect()
+        };
+        super::registry::check(
+            &self.client,
+            registry,
+            Ecosystem::Cargo,
+            candidates,
+            &mut report,
+        )
+        .await;
+        Ok(report)
     }
+}
+
+async fn workspace_candidates(
+    dir: &Path,
+    lock: Option<&toml::Table>,
+) -> Result<Vec<super::registry::Candidate>> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        packages: Vec<Member>,
+    }
+    #[derive(Deserialize)]
+    struct Member {
+        manifest_path: std::path::PathBuf,
+        dependencies: Vec<Declared>,
+    }
+    #[derive(Deserialize)]
+    struct Declared {
+        name: String,
+        rename: Option<String>,
+        kind: Option<String>,
+        target: Option<String>,
+        req: String,
+        source: Option<String>,
+        registry: Option<String>,
+    }
+    // Cargo expands member globs, exclusions and inherited requirements
+    // without resolving or fetching the dependency graph.
+    let output = tokio::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .current_dir(dir)
+        .output()
+        .await?;
+    anyhow::ensure!(output.status.success(), "cargo metadata: {}", output.status);
+    let metadata: Metadata = serde_json::from_slice(&output.stdout)?;
+    let root = dir.canonicalize()?;
+    let mut candidates = Vec::new();
+    for member in metadata.packages {
+        let contents = tokio::fs::read_to_string(&member.manifest_path)
+            .await?
+            .parse::<toml::Table>()?;
+        let manifest = member
+            .manifest_path
+            .canonicalize()?
+            .strip_prefix(&root)?
+            .display()
+            .to_string();
+        for dep in member.dependencies {
+            if dep.registry.is_some()
+                || dep.source.as_deref()
+                    != Some("registry+https://github.com/rust-lang/crates.io-index")
+            {
+                continue;
+            }
+            let section = match dep.kind.as_deref() {
+                Some("build") => "build-dependencies",
+                Some("dev") => "dev-dependencies",
+                _ => "dependencies",
+            };
+            let table = match &dep.target {
+                Some(target) => contents
+                    .get("target")
+                    .and_then(|t| t.get(target))
+                    .and_then(|t| t.get(section)),
+                None => contents.get(section),
+            };
+            let inherited = table
+                .and_then(|t| t.get(dep.rename.as_ref().unwrap_or(&dep.name)))
+                .and_then(|d| d.get("workspace"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            candidates.push(super::registry::Candidate {
+                resolved: locked_version(lock, &dep.name, &dep.req),
+                name: dep.name,
+                declaration: crate::models::Declaration {
+                    manifest: manifest.clone(),
+                    requirement: dep.req,
+                    inherited,
+                },
+            });
+        }
+    }
+    Ok(candidates)
+}
+
+fn locked_version(lock: Option<&toml::Table>, name: &str, requirement: &str) -> Option<String> {
+    let req = semver::VersionReq::parse(requirement).ok()?;
+    let mut matches = lock?
+        .get("package")?
+        .as_array()?
+        .iter()
+        .filter(|p| {
+            p.get("name").and_then(|n| n.as_str()) == Some(name)
+                && p.get("source")
+                    .and_then(|s| s.as_str())
+                    .is_some_and(|s| s == "registry+https://github.com/rust-lang/crates.io-index")
+        })
+        .filter_map(|p| p.get("version")?.as_str())
+        .filter(|v| semver::Version::parse(v).is_ok_and(|v| req.matches(&v)));
+    let version = matches.next()?;
+    matches.next().is_none().then(|| version.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn virtual_workspace_resolves_inherited_requirement_and_member_path() {
+        let root = tempfile::tempdir().unwrap();
+        let member = root.path().join("members/app");
+        std::fs::create_dir_all(member.join("src")).unwrap();
+        std::fs::write(member.join("src/lib.rs"), "").unwrap();
+        std::fs::write(root.path().join("Cargo.toml"), "[workspace]\nmembers=['members/*']\nresolver='2'\n[workspace.dependencies]\nserde='1.2'\n").unwrap();
+        std::fs::write(member.join("Cargo.toml"), "[package]\nname='member'\nversion='0.1.0'\nedition='2021'\n[dependencies]\nserde.workspace=true\n").unwrap();
+        let lock:toml::Table="[[package]]\nname='serde'\nversion='1.9.0'\nsource='registry+https://github.com/rust-lang/crates.io-index'\n".parse().unwrap();
+        let results = workspace_candidates(root.path(), Some(&lock))
+            .await
+            .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].resolved.as_deref(), Some("1.9.0"));
+        assert_eq!(results[0].name, "serde");
+        assert!(results[0].declaration.inherited);
+        assert_eq!(
+            Path::new(&results[0].declaration.manifest),
+            Path::new("members/app/Cargo.toml")
+        );
+        assert!(!root.path().join("Cargo.lock").exists());
+    }
 
     #[tokio::test]
     async fn test_cargo_adapter_outdated() {
@@ -219,12 +333,15 @@ build = "=1.0.0"
             .unwrap();
         let seen = server.await.unwrap();
         assert_eq!(seen.len(), 5);
+        assert_eq!(outdated.issues.len(), 1);
+        assert!(outdated.issues[0].contains("missing"));
         let actual: std::collections::HashSet<_> = outdated
+            .dependencies
             .iter()
             .map(|dep| {
                 (
                     dep.name.as_str(),
-                    dep.current_version.as_str(),
+                    dep.declaration.as_ref().unwrap().requirement.as_str(),
                     dep.latest_version.as_str(),
                 )
             })

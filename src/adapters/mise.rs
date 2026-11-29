@@ -72,6 +72,7 @@ fn parse_mise_outdated_json(stdout: &str) -> Vec<Dependency> {
             current_version: current_version.to_string(),
             latest_version: latest_version.to_string(),
             ecosystem: Ecosystem::Mise,
+            declaration: None,
             is_global: true,
             origin: None,
         });

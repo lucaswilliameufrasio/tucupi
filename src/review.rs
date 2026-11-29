@@ -2804,6 +2804,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Pacman,
+                declaration: None,
                 is_global: false,
                 origin: Some(PackageOrigin::Aur),
             };
@@ -2949,6 +2950,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Pacman,
+                declaration: None,
                 is_global: false,
                 origin: Some(PackageOrigin::Aur),
             };
@@ -4832,6 +4834,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -5305,6 +5308,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -5876,6 +5880,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Pacman,
+                declaration: None,
                 is_global: false,
                 origin: Some(PackageOrigin::Aur),
             };
@@ -5901,6 +5906,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };
@@ -6066,6 +6072,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -6369,6 +6376,7 @@ mod tests {
             current_version: "1.0.0".to_string(),
             latest_version: "1.1.0".to_string(),
             ecosystem,
+            declaration: None,
             is_global: true,
             origin,
         };
@@ -6720,6 +6728,7 @@ mod tests {
                 current_version: "8.19.0".to_string(),
                 latest_version: "8.21.0".to_string(),
                 ecosystem: Ecosystem::Homebrew,
+                declaration: None,
                 is_global: true,
                 origin: None,
             };

@@ -17,25 +17,20 @@ impl PhpAdapter {
         }
 
         let output = Command::new("composer")
-            .args(["outdated", "--format=json", "--no-interaction", "--no-ansi"])
+            .args([
+                "outdated",
+                "--format=json",
+                "--no-plugins",
+                "--no-interaction",
+                "--no-ansi",
+            ])
             .current_dir(dir)
             .output()
-            .await;
-
-        let output = match output {
-            Ok(out) => out,
-            Err(_) => return Ok(Vec::new()),
-        };
-
-        if !output.status.success() {
-            return Ok(Vec::new());
-        }
+            .await?;
+        anyhow::ensure!(output.status.success(), "manager exited: {}", output.status);
 
         let stdout_str = String::from_utf8_lossy(&output.stdout);
-        let parsed_json: Value = match serde_json::from_str(&stdout_str) {
-            Ok(value) => value,
-            Err(_) => return Ok(Vec::new()),
-        };
+        let parsed_json: Value = serde_json::from_str(&stdout_str)?;
 
         let mut dependencies = Vec::new();
 
@@ -51,6 +46,7 @@ impl PhpAdapter {
                         current_version: version,
                         latest_version: latest,
                         ecosystem: Ecosystem::Php,
+                        declaration: None,
                         is_global: false,
                         origin: None,
                     });

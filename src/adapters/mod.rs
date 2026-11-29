@@ -9,100 +9,89 @@ pub mod mise;
 pub mod pacman;
 pub mod php;
 pub mod python;
+mod registry;
 pub mod ruby;
 
 use crate::models::Dependency;
 use std::path::Path;
 
-pub async fn check_all_outdated(dir: &Path) -> Vec<Dependency> {
-    let cargo = cargo::CargoAdapter::try_new();
-    let go = go::GoAdapter::try_new();
-    let dart = dart::DartAdapter::try_new();
-    let elixir = elixir::ElixirAdapter::try_new();
-    let js_ts = js_ts::JsTsAdapter::try_new();
-    let php = php::PhpAdapter::try_new();
-    let ruby = ruby::RubyAdapter::try_new();
-    let python = python::PythonAdapter::try_new();
+#[derive(Default, Debug, serde::Serialize)]
+pub struct ScanReport {
+    pub dependencies: Vec<Dependency>,
+    pub issues: Vec<String>,
+}
 
-    let (cargo_res, go_res, dart_res, elixir_res, js_ts_res, php_res, ruby_res, python_res) = tokio::join!(
-        async {
-            match cargo {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
+impl ScanReport {
+    fn merge(&mut self, label: &str, result: anyhow::Result<Self>) {
+        match result {
+            Ok(part) => {
+                self.dependencies.extend(part.dependencies);
+                self.issues.extend(part.issues);
             }
-        },
-        async {
-            match go {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match dart {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match elixir {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match js_ts {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match php {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match ruby {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
-        },
-        async {
-            match python {
-                Ok(ref a) => a.check_outdated(dir).await,
-                Err(_) => Ok(Vec::new()),
-            }
+            Err(error) => self.issues.push(format!("{label}: {error:#}")),
         }
+    }
+}
+
+impl From<Vec<Dependency>> for ScanReport {
+    fn from(dependencies: Vec<Dependency>) -> Self {
+        Self {
+            dependencies,
+            issues: Vec::new(),
+        }
+    }
+}
+
+pub async fn check_all_outdated(dir: &Path) -> ScanReport {
+    let results = tokio::join!(
+        async { cargo::CargoAdapter::try_new()?.check_outdated(dir).await },
+        async { js_ts::JsTsAdapter::try_new()?.check_outdated(dir).await },
+        async { python::PythonAdapter::try_new()?.check_outdated(dir).await },
+        async {
+            go::GoAdapter::try_new()?
+                .check_outdated(dir)
+                .await
+                .map(ScanReport::from)
+        },
+        async {
+            dart::DartAdapter::try_new()?
+                .check_outdated(dir)
+                .await
+                .map(ScanReport::from)
+        },
+        async {
+            elixir::ElixirAdapter::try_new()?
+                .check_outdated(dir)
+                .await
+                .map(ScanReport::from)
+        },
+        async {
+            php::PhpAdapter::try_new()?
+                .check_outdated(dir)
+                .await
+                .map(ScanReport::from)
+        },
+        async {
+            ruby::RubyAdapter::try_new()?
+                .check_outdated(dir)
+                .await
+                .map(ScanReport::from)
+        },
     );
-
-    let mut all_deps = Vec::new();
-
-    if let Ok(deps) = cargo_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = go_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = dart_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = elixir_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = js_ts_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = php_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = ruby_res {
-        all_deps.extend(deps);
-    }
-    if let Ok(deps) = python_res {
-        all_deps.extend(deps);
-    }
-
-    all_deps
+    let mut report = ScanReport::default();
+    report.merge("Cargo", results.0);
+    report.merge("JS", results.1);
+    report.merge("Python", results.2);
+    report.merge("Go", results.3);
+    report.merge("Dart", results.4);
+    report.merge("Elixir", results.5);
+    report.merge("PHP", results.6);
+    report.merge("Ruby", results.7);
+    report
+        .dependencies
+        .sort_by(|a, b| (a.ecosystem.as_str(), &a.name).cmp(&(b.ecosystem.as_str(), &b.name)));
+    report.issues.sort();
+    report
 }
 
 pub async fn check_global_outdated() -> Vec<Dependency> {

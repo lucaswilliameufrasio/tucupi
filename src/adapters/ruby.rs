@@ -19,16 +19,12 @@ impl RubyAdapter {
             .args(["outdated", "--parseable"])
             .current_dir(dir)
             .output()
-            .await;
-
-        let output = match output {
-            Ok(out) => out,
-            Err(_) => return Ok(Vec::new()),
-        };
-
-        if !output.status.success() {
-            return Ok(Vec::new());
-        }
+            .await?;
+        anyhow::ensure!(
+            output.status.success() || output.status.code() == Some(1),
+            "manager exited: {}",
+            output.status
+        );
 
         let stdout_str = String::from_utf8_lossy(&output.stdout);
         let mut dependencies = Vec::new();
@@ -60,6 +56,7 @@ impl RubyAdapter {
                             current_version: current_version_str,
                             latest_version,
                             ecosystem: Ecosystem::Ruby,
+                            declaration: None,
                             is_global: false,
                             origin: None,
                         });
@@ -68,6 +65,11 @@ impl RubyAdapter {
             }
         }
 
+        anyhow::ensure!(
+            output.status.success() || !dependencies.is_empty(),
+            "manager exited: {}",
+            output.status
+        );
         Ok(dependencies)
     }
 }

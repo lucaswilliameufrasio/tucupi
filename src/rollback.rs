@@ -591,6 +591,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -675,6 +676,7 @@ mod tests {
             current_version: "1.0.0".to_string(),
             latest_version: "1.0.1".to_string(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };

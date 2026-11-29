@@ -29,12 +29,121 @@ async fn read_preview_stream(
 #[derive(Debug, Clone)]
 pub enum ImpactPreview {
     ManagerOutput { text: String, truncated: bool },
+    PipPlan(Vec<PipChange>),
     Unavailable,
+}
+
+#[derive(Debug, Clone)]
+pub struct PipChange {
+    name: String,
+    version: String,
+    advisories: Vec<String>,
+    incomplete: bool,
+}
+
+impl ImpactPreview {
+    pub(crate) fn pip_summary(changes: &[PipChange]) -> String {
+        let mut lines = vec![crate::i18n::t("pip_plan").to_string()];
+        for change in changes {
+            let verdict = if change.incomplete {
+                crate::i18n::t("scan_incomplete")
+            } else if change.advisories.is_empty() {
+                "OSV: 0"
+            } else {
+                "OSV"
+            };
+            lines.push(format!(
+                "{}=={}: {} {}",
+                change.name,
+                change.version,
+                verdict,
+                change.advisories.join(", ")
+            ));
+        }
+        lines.join("\n")
+    }
+    pub(crate) fn policy_block(&self, config: &crate::config::Config) -> Option<String> {
+        let Self::PipPlan(plan) = self else {
+            return None;
+        };
+        for change in plan {
+            if config.is_package_ignored(&change.name) {
+                continue;
+            }
+            if (change.incomplete && config.require_online())
+                || (config.block_vulnerable()
+                    && change
+                        .advisories
+                        .iter()
+                        .any(|id| !config.is_vulnerability_ignored(id)))
+            {
+                return Some(Self::pip_summary(std::slice::from_ref(change)));
+            }
+        }
+        None
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct PipReport {
+    version: String,
+    install: Vec<PipInstall>,
+}
+#[derive(serde::Deserialize)]
+struct PipInstall {
+    metadata: PipMetadata,
+}
+#[derive(serde::Deserialize)]
+struct PipMetadata {
+    name: String,
+    version: String,
+}
+
+async fn pip_plan(stdout: &[u8], osv_url: &str) -> ImpactPreview {
+    let Ok(report) = serde_json::from_slice::<PipReport>(stdout) else {
+        return ImpactPreview::Unavailable;
+    };
+    if report.version != "1" {
+        return ImpactPreview::Unavailable;
+    }
+    let checker = crate::security::SecurityChecker::new();
+    let mut changes = Vec::new();
+    for install in report.install {
+        let PipMetadata { name, version } = install.metadata;
+        let result = checker
+            .check_osv_at(osv_url, &name, &version, Ecosystem::Python)
+            .await;
+        let incomplete = result.is_err();
+        let advisories = result
+            .unwrap_or_default()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        changes.push(PipChange {
+            name,
+            version,
+            advisories,
+            incomplete,
+        });
+    }
+    ImpactPreview::PipPlan(changes)
 }
 
 pub async fn preview(dep: &Dependency, dir: &Path) -> ImpactPreview {
     match preview_command(dep, dir) {
         Some((program, args)) => {
+            if dep.ecosystem == Ecosystem::Python {
+                return match capture_preview(Path::new(&program), &args, dir).await {
+                    Some(((stdout, false), _)) => {
+                        pip_plan(&stdout, crate::security::OSV_QUERY).await
+                    }
+                    Some(((_, true), _)) => ImpactPreview::ManagerOutput {
+                        text: crate::i18n::t("scan_incomplete").into(),
+                        truncated: true,
+                    },
+                    None => ImpactPreview::Unavailable,
+                };
+            }
             let result = run_preview(Path::new(&program), &args, dir).await;
             if program == "pacman" {
                 if let ImpactPreview::ManagerOutput { text, truncated } = result {
@@ -103,6 +212,9 @@ fn preview_command(dep: &Dependency, dir: &Path) -> Option<(String, Vec<String>)
                 "--only-binary=:all:",
                 "--no-input",
                 "--disable-pip-version-check",
+                "--quiet",
+                "--report",
+                "-",
             ]
             .into_iter()
             .map(str::to_string),
@@ -140,6 +252,33 @@ fn preview_command(dep: &Dependency, dir: &Path) -> Option<(String, Vec<String>)
 }
 
 pub(crate) async fn run_preview(executable: &Path, args: &[String], dir: &Path) -> ImpactPreview {
+    match capture_preview(executable, args, dir).await {
+        Some(((stdout, stdout_truncated), (stderr, stderr_truncated))) => {
+            let mut text = String::from_utf8_lossy(&stdout).into_owned();
+            if !stderr.is_empty() {
+                text.push_str(&String::from_utf8_lossy(&stderr));
+            }
+            if text.trim().is_empty() {
+                ImpactPreview::Unavailable
+            } else {
+                let mut chars = text.chars();
+                let preview: String = chars.by_ref().take(16_000).collect();
+                ImpactPreview::ManagerOutput {
+                    text: preview,
+                    truncated: chars.next().is_some() || stdout_truncated || stderr_truncated,
+                }
+            }
+        }
+        None => ImpactPreview::Unavailable,
+    }
+}
+
+type CapturedStream = (Vec<u8>, bool);
+async fn capture_preview(
+    executable: &Path,
+    args: &[String],
+    dir: &Path,
+) -> Option<(CapturedStream, CapturedStream)> {
     let mut command = Command::new(executable);
     command
         .args(args)
@@ -161,12 +300,12 @@ pub(crate) async fn run_preview(executable: &Path, args: &[String], dir: &Path) 
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     continue;
                 }
-                return ImpactPreview::Unavailable;
+                return None;
             }
         }
     };
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        return ImpactPreview::Unavailable;
+        return None;
     };
     let operation = async {
         tokio::join!(
@@ -179,25 +318,11 @@ pub(crate) async fn run_preview(executable: &Path, args: &[String], dir: &Path) 
         Ok((Ok((stdout, stdout_truncated)), Ok((stderr, stderr_truncated)), Ok(status)))
             if status.success() =>
         {
-            let mut text = String::from_utf8_lossy(&stdout).into_owned();
-            if !stderr.is_empty() {
-                text.push_str(&String::from_utf8_lossy(&stderr));
-            }
-            if text.trim().is_empty() {
-                ImpactPreview::Unavailable
-            } else {
-                let mut chars = text.chars();
-                let preview: String = chars.by_ref().take(16_000).collect();
-                ImpactPreview::ManagerOutput {
-                    text: preview,
-                    truncated: chars.next().is_some() || stdout_truncated || stderr_truncated,
-                }
-            }
+            Some(((stdout, stdout_truncated), (stderr, stderr_truncated)))
         }
-        _ => ImpactPreview::Unavailable,
+        _ => None,
     }
 }
-
 /// Test-only access to the real preview runner, not a supervision boundary.
 #[cfg(feature = "codex-fixture")]
 #[doc(hidden)]
@@ -207,6 +332,59 @@ pub async fn fixture_run_preview(executable: &Path, args: &[String], dir: &Path)
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[tokio::test]
+    async fn transitives_in_pip_report_are_checked_before_confirmation() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut length = None;
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = Some(value.trim().parse::<usize>().unwrap());
+                }
+            }
+            let mut data = vec![0; length.unwrap()];
+            reader.read_exact(&mut data).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
+                serde_json::json!({"package":{"ecosystem":"PyPI","name":"indirect"},"version":"3.1"})
+            );
+            let body = r#"{"vulns":[{"id":"TEST-ADVISORY"}]}"#;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let preview=pip_plan(br#"{"version":"1","install":[{"requested":false,"metadata":{"name":"indirect","version":"3.1"}}]}"#,&url).await;
+        server.await.unwrap();
+        let mut config = crate::config::Config::default();
+        assert!(preview.policy_block(&config).is_none());
+        config.security.block_vulnerable = Some(true);
+        let reason = preview.policy_block(&config).unwrap();
+        assert!(reason.contains("indirect==3.1"));
+        assert!(reason.contains("TEST-ADVISORY"));
+        assert!(matches!(
+            pip_plan(b"{}", &url).await,
+            ImpactPreview::Unavailable
+        ));
+    }
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -299,7 +477,7 @@ mod tests {
                 assert!(truncated);
                 assert_eq!(text.chars().filter(|c| *c == 'x').count(), 16000);
             }
-            ImpactPreview::Unavailable => panic!("expected preview"),
+            _ => panic!("expected manager output"),
         }
     }
 
@@ -309,6 +487,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         }
@@ -327,7 +506,7 @@ mod tests {
                 truncated: false,
             } => assert!(output.contains("dependents: a b c")),
             ImpactPreview::ManagerOutput { .. } => panic!("unexpected truncation"),
-            ImpactPreview::Unavailable => panic!("expected preview"),
+            _ => panic!("expected manager output"),
         }
     }
 
@@ -461,6 +640,24 @@ mod tests {
         }
         dep.is_global = true;
         assert!(preview_command(&dep, Path::new(".")).is_none());
+    }
+
+    #[test]
+    fn project_python_is_used_for_both_preview_and_install() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".venv")).unwrap();
+        let mut dep = dependency();
+        dep.ecosystem = Ecosystem::Python;
+        dep.is_global = false;
+        let (program, install) = crate::app::get_upgrade_cmd(&dep, dir.path()).unwrap();
+        let (preview, preview_args) = preview_command(&dep, dir.path()).unwrap();
+        assert_eq!(program, preview);
+        assert!(Path::new(&program).starts_with(dir.path().join(".venv")));
+        assert_eq!(&install[..3], ["-I", "-m", "pip"]);
+        assert!(preview_args.starts_with(&install));
+        assert!(preview_args
+            .windows(2)
+            .any(|pair| pair == ["--report", "-"]));
     }
 
     #[test]

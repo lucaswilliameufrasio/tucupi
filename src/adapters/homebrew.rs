@@ -62,6 +62,7 @@ impl HomebrewAdapter {
                     current_version: current,
                     latest_version: pkg.current_version,
                     ecosystem: Ecosystem::Homebrew,
+                    declaration: None,
                     is_global: true,
                     origin: None,
                 });
@@ -80,6 +81,7 @@ impl HomebrewAdapter {
                     current_version: current,
                     latest_version: pkg.current_version,
                     ecosystem: Ecosystem::Homebrew,
+                    declaration: None,
                     is_global: true,
                     origin: None,
                 });

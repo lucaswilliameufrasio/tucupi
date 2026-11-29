@@ -12,20 +12,15 @@ impl DartAdapter {
     }
 
     pub async fn check_outdated(&self, dir: &Path) -> Result<Vec<Dependency>> {
+        if !dir.join("pubspec.yaml").try_exists()? {
+            return Ok(Vec::new());
+        }
         let output = Command::new("dart")
             .args(["pub", "outdated", "--json"])
             .current_dir(dir)
             .output()
-            .await;
-
-        let output = match output {
-            Ok(out) => out,
-            Err(_) => return Ok(Vec::new()),
-        };
-
-        if !output.status.success() {
-            return Ok(Vec::new());
-        }
+            .await?;
+        anyhow::ensure!(output.status.success(), "manager exited: {}", output.status);
 
         let parsed: Value =
             serde_json::from_slice(&output.stdout).context("Failed to parse dart pub JSON")?;
@@ -55,6 +50,7 @@ impl DartAdapter {
                             current_version: current,
                             latest_version: latest,
                             ecosystem: Ecosystem::Dart,
+                            declaration: None,
                             is_global: false,
                             origin: None,
                         });

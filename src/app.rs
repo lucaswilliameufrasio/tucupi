@@ -152,6 +152,7 @@ impl Drop for AbortReviewWorker {
 }
 
 pub enum AppEvent {
+    LocalScan(u64, crate::adapters::ScanReport),
     ScanFinished(u64, Tab, Vec<Dependency>),
     SecurityChecked(
         Option<u64>,
@@ -170,6 +171,7 @@ pub enum AppEvent {
 pub struct App {
     pub target_dir: PathBuf,
     pub active_tab: Tab,
+    pub scan_issues: Vec<String>,
     pub local_deps: Vec<Dependency>,
     pub global_deps: Vec<Dependency>,
     pub local_selection: Vec<SelectionState>,
@@ -234,6 +236,7 @@ impl App {
         Self {
             target_dir,
             active_tab,
+            scan_issues: Vec::new(),
             local_deps: Vec::new(),
             global_deps: Vec::new(),
             local_selection: Vec::new(),
@@ -768,6 +771,7 @@ impl App {
             return;
         };
         self.status = AppStatus::Scanning;
+        self.scan_issues.clear();
         self.local_deps.clear();
         self.global_deps.clear();
         self.local_selection.clear();
@@ -783,7 +787,7 @@ impl App {
 
         tokio::spawn(async move {
             let deps = check_all_outdated(&dir).await;
-            let _ = tx.send(AppEvent::ScanFinished(attempt, Tab::Local, deps));
+            let _ = tx.send(AppEvent::LocalScan(attempt, deps));
         });
 
         let tx_global = self.event_tx.clone();
@@ -1899,11 +1903,29 @@ impl App {
                     return;
                 }
                 self.status = AppStatus::Ready;
+                if let Some(reason) = preview.policy_block(&self.config) {
+                    self.block_with_policy_message(dep, reason);
+                    return;
+                }
                 self.modal = Modal::ConfirmImpact {
                     dep,
                     preview,
                     scroll: 0,
                 };
+            }
+            AppEvent::LocalScan(attempt, report) => {
+                if self.pending_local_scan == Some(attempt) {
+                    self.clear_upgrade_log(t("scan_incomplete"));
+                    for issue in &report.issues {
+                        self.append_upgrade_log(t("scan_incomplete"), issue.clone());
+                    }
+                    self.scan_issues = report.issues;
+                    self.handle_event(AppEvent::ScanFinished(
+                        attempt,
+                        Tab::Local,
+                        report.dependencies,
+                    ));
+                }
             }
             AppEvent::ScanFinished(attempt, tab, deps) => {
                 let pending = match tab {
@@ -2092,6 +2114,16 @@ pub(crate) fn get_upgrade_cmd(
     dep: &Dependency,
     target_dir: &Path,
 ) -> Option<(String, Vec<String>)> {
+    // A root-level cargo add would change a different declaration and the
+    // existing rollback snapshot does not cover member manifests.
+    if dep.ecosystem == Ecosystem::Cargo
+        && dep
+            .declaration
+            .as_ref()
+            .is_some_and(|d| d.inherited || d.manifest != "Cargo.toml")
+    {
+        return None;
+    }
     let clean_version = strip_build_metadata(&dep.latest_version).to_string();
 
     Some(if dep.is_global {
@@ -2199,15 +2231,13 @@ pub(crate) fn get_upgrade_cmd(
                 vec!["update".to_string(), dep.name.clone()],
             ),
             Ecosystem::Python => {
-                let pip = if cfg!(windows) { "pip" } else { "pip3" };
-                (
-                    pip.to_string(),
-                    vec![
-                        "install".to_string(),
-                        "--upgrade".to_string(),
-                        format!("{}=={}", dep.name, clean_version),
-                    ],
-                )
+                let (program, mut args) = crate::adapters::python::pip_command(target_dir);
+                args.extend([
+                    "install".into(),
+                    "--upgrade".into(),
+                    format!("{}=={}", dep.name, clean_version),
+                ]);
+                (program, args)
             }
             Ecosystem::Pacman | Ecosystem::Mise | Ecosystem::Homebrew => return None,
         }
@@ -2572,6 +2602,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2629,6 +2660,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global,
             origin: None,
         };
@@ -2665,6 +2697,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2714,6 +2747,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2740,6 +2774,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global,
             origin: None,
         };
@@ -2803,6 +2838,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2821,6 +2857,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2890,6 +2927,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2908,6 +2946,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -2968,6 +3007,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3065,6 +3105,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3088,6 +3129,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3139,6 +3181,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3160,6 +3203,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3209,6 +3253,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3265,6 +3310,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3287,6 +3333,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3322,6 +3369,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3542,6 +3590,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3612,6 +3661,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3645,6 +3695,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3672,6 +3723,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -3720,6 +3772,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -3747,6 +3800,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3776,6 +3830,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3805,6 +3860,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3844,6 +3900,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3885,6 +3942,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3958,6 +4016,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -3992,6 +4051,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4018,6 +4078,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4036,6 +4097,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4081,6 +4143,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4131,6 +4194,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4215,6 +4279,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4400,6 +4465,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4479,6 +4545,7 @@ mod tests {
                         current_version: "1".into(),
                         latest_version: "2".into(),
                         ecosystem: Ecosystem::Cargo,
+                        declaration: None,
                         is_global: false,
                         origin: None,
                     })
@@ -4509,6 +4576,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4535,6 +4603,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4603,6 +4672,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4664,6 +4734,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4735,6 +4806,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4794,6 +4866,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -4827,6 +4900,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4871,6 +4945,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -4895,6 +4970,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -4944,6 +5020,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -4975,6 +5052,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -4992,6 +5070,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -5009,6 +5088,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -5042,6 +5122,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -5066,6 +5147,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Homebrew,
+            declaration: None,
             is_global: true,
             origin: None,
         };
@@ -5106,6 +5188,7 @@ mod tests {
                 current_version: "1".into(),
                 latest_version: "2".into(),
                 ecosystem: Ecosystem::Cargo,
+                declaration: None,
                 is_global: false,
                 origin: None,
             };
@@ -5126,6 +5209,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -5160,6 +5244,7 @@ mod tests {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: false,
             origin: None,
         };
@@ -5250,6 +5335,7 @@ mod tests {
             current_version: "0.9.143".to_string(),
             latest_version: "0.9.144".to_string(),
             ecosystem: Ecosystem::Cargo,
+            declaration: None,
             is_global: true,
             origin: None,
         };

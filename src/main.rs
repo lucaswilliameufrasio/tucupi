@@ -75,7 +75,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into());
     }
 
-    for arg in &args[1..] {
+    let mut supplied_directory = false;
+    let check = args.get(1).is_some_and(|arg| arg == "check");
+    let mut arguments = args[if check { 2 } else { 1 }..].iter();
+    while let Some(arg) = arguments.next() {
+        if check && arg == "--format" {
+            if arguments.next().map(String::as_str) != Some("json") {
+                return Err("Expected --format json".into());
+            }
+            continue;
+        }
         if arg == "--version" || arg == "-V" {
             println!("tucupi {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -83,21 +92,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", tucupi::i18n::t("cli_help"));
             println!("\n{}", tucupi::i18n::t("recovery_help"));
             return Ok(());
-        } else if arg == "--global" || arg == "-g" {
+        } else if !check && (arg == "--global" || arg == "-g") {
             boot_global = true;
-        } else if arg == "--interactive" || arg == "-i" {
+        } else if !check && (arg == "--interactive" || arg == "-i") {
             interactive = true;
-        } else if !arg.starts_with('-') {
+        } else if !arg.starts_with('-') && !supplied_directory {
+            supplied_directory = true;
             target_dir = PathBuf::from(arg);
+        } else {
+            return Err(format!("Unexpected argument: {arg}").into());
         }
     }
 
     // Convert target_dir to absolute path for safety
-    if let Ok(abs) = std::fs::canonicalize(&target_dir) {
-        target_dir = abs;
+    target_dir = target_dir.canonicalize()?;
+    if !target_dir.is_dir() {
+        return Err(format!("Not a directory: {}", target_dir.display()).into());
     }
 
     // Route to interactive batch mode if requested
+    if check {
+        let (code, report) = tucupi::check::run(&target_dir).await;
+        println!("{}", serde_json::to_string(&report)?);
+        std::process::exit(code.into());
+    }
     if interactive {
         return batch::run(target_dir, boot_global).await;
     }
@@ -133,6 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             current_version: "1".into(),
             latest_version: "2".into(),
             ecosystem: Ecosystem::Pacman,
+            declaration: None,
             is_global: false,
             origin: Some(PackageOrigin::Aur),
         });

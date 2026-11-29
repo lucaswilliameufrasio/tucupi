@@ -11,20 +11,19 @@ impl ElixirAdapter {
     }
 
     pub async fn check_outdated(&self, dir: &Path) -> Result<Vec<Dependency>> {
+        if !dir.join("mix.exs").try_exists()? {
+            return Ok(Vec::new());
+        }
         let output = Command::new("mix")
             .args(["hex.outdated"])
             .current_dir(dir)
             .output()
-            .await;
-
-        let output = match output {
-            Ok(out) => out,
-            Err(_) => return Ok(Vec::new()),
-        };
-
-        if !output.status.success() {
-            return Ok(Vec::new());
-        }
+            .await?;
+        anyhow::ensure!(
+            output.status.success() || output.status.code() == Some(1),
+            "manager exited: {}",
+            output.status
+        );
 
         let stdout_str = String::from_utf8_lossy(&output.stdout);
         let mut deps = Vec::new();
@@ -51,6 +50,7 @@ impl ElixirAdapter {
                             current_version: current,
                             latest_version: latest,
                             ecosystem: Ecosystem::Elixir,
+                            declaration: None,
                             is_global: false,
                             origin: None,
                         });
@@ -59,6 +59,11 @@ impl ElixirAdapter {
             }
         }
 
+        anyhow::ensure!(
+            output.status.success() || !deps.is_empty(),
+            "manager exited: {}",
+            output.status
+        );
         Ok(deps)
     }
 }

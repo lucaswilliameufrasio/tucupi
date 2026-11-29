@@ -12,26 +12,22 @@ impl GoAdapter {
     }
 
     pub async fn check_outdated(&self, dir: &Path) -> Result<Vec<Dependency>> {
+        if !dir.join("go.mod").try_exists()? {
+            return Ok(Vec::new());
+        }
         let output = Command::new("go")
             .args(["list", "-u", "-m", "-json", "all"])
             .current_dir(dir)
             .output()
-            .await;
-
-        let output = match output {
-            Ok(out) => out,
-            Err(_) => return Ok(Vec::new()),
-        };
-
-        if !output.status.success() {
-            return Ok(Vec::new());
-        }
+            .await?;
+        anyhow::ensure!(output.status.success(), "manager exited: {}", output.status);
 
         let mut deps = Vec::new();
         let stdout_str = String::from_utf8_lossy(&output.stdout);
 
         let stream = serde_json::Deserializer::from_str(&stdout_str).into_iter::<Value>();
-        for parsed in stream.flatten() {
+        for entry in stream {
+            let parsed = entry?;
             let name = parsed["Path"].as_str().unwrap_or("Unknown").to_string();
             let current = parsed["Version"].as_str().unwrap_or("Unknown").to_string();
 
@@ -43,6 +39,7 @@ impl GoAdapter {
                         current_version: current,
                         latest_version: latest,
                         ecosystem: Ecosystem::Go,
+                        declaration: None,
                         is_global: false,
                         origin: None,
                     });

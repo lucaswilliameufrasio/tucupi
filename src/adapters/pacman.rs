@@ -48,6 +48,7 @@ impl PacmanAdapter {
                                     current_version,
                                     latest_version,
                                     ecosystem: Ecosystem::Pacman,
+                                    declaration: None,
                                     is_global: true,
                                     origin: Some(PackageOrigin::OfficialRepo),
                                 });
@@ -86,6 +87,7 @@ impl PacmanAdapter {
                                     current_version,
                                     latest_version,
                                     ecosystem: Ecosystem::Pacman,
+                                    declaration: None,
                                     is_global: true,
                                     origin: Some(PackageOrigin::Aur),
                                 });

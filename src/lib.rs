@@ -24,6 +24,7 @@ pub mod authority_supervision;
 pub mod authority_transport_fixture;
 pub mod batch;
 pub mod cache;
+pub mod check;
 pub mod codex_protocol;
 #[cfg(target_os = "linux")]
 pub mod codex_supervision;

@@ -377,7 +377,7 @@ pub fn resolve_nvd_api_key(store: &dyn SecretStore) -> Option<String> {
 // is unavailable. It is not recommended for local use because environment variables
 // can leak through shell history, process inspection, inherited processes, or CI logs.
 // Prefer storing the key in the operating system keychain.
-fn environment_fallback() -> Option<String> {
+pub(crate) fn environment_fallback() -> Option<String> {
     std::env::var(NVD_KEY_ENV)
         .ok()
         .map(|value| value.trim().to_string())
