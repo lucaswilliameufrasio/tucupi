@@ -237,6 +237,7 @@ impl JsTsAdapter {
             "https://registry.npmjs.org",
             Ecosystem::Npm,
             candidates,
+            super::release_age::ReleaseAgePolicy::for_project(dir).as_ref(),
             &mut report,
         )
         .await;
