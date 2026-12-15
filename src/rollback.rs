@@ -21,14 +21,35 @@ pub(crate) fn fixture_keep_synthetic_backup(backup: BackupHandle) -> PathBuf {
     backup._temp_dir.keep()
 }
 
+/// Snapshot subdirectory for files that live at a pnpm workspace root.
+const WORKSPACE_ROOT_DIR: &str = ".workspace-root";
+const WORKSPACE_ROOT_FILES: &[&str] = &["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+
 pub fn prepare_local_backup(dep: &Dependency, dir: &Path) -> Result<Option<BackupHandle>> {
     if dep.is_global {
         return Ok(None);
     }
 
-    let mut candidates = ecosystem_files(dep.ecosystem, dir);
+    // (file to protect, its path inside the snapshot)
+    let mut candidates: Vec<(PathBuf, PathBuf)> = ecosystem_files(dep.ecosystem, dir)
+        .into_iter()
+        .map(|relative| (dir.join(&relative), relative))
+        .collect();
+    if dep.ecosystem == Ecosystem::Npm {
+        if let Some(crate::adapters::js_ts::PnpmLayout::Member(root)) =
+            crate::adapters::js_ts::pnpm_layout(dir)
+        {
+            // pnpm writes the shared lockfile and workspace settings at the root.
+            for name in WORKSPACE_ROOT_FILES {
+                candidates.push((
+                    root.join(name),
+                    PathBuf::from(WORKSPACE_ROOT_DIR).join(name),
+                ));
+            }
+        }
+    }
     candidates.sort();
-    candidates.dedup();
+    candidates.dedup_by(|a, b| a.0 == b.0);
 
     if candidates.is_empty() {
         return Ok(None);
@@ -37,8 +58,7 @@ pub fn prepare_local_backup(dep: &Dependency, dir: &Path) -> Result<Option<Backu
     let temp_dir = tempfile::tempdir().context("failed to create backup temp dir")?;
     let mut entries = Vec::new();
 
-    for relative_path in candidates {
-        let original_path = dir.join(&relative_path);
+    for (original_path, relative_path) in candidates {
         let backup_path = temp_dir.path().join(&relative_path);
         let existed_before = original_path.exists();
 
@@ -127,6 +147,8 @@ fn npm_related_files(dir: &Path) -> Vec<PathBuf> {
         PathBuf::from("package-lock.json"),
         PathBuf::from("npm-shrinkwrap.json"),
         PathBuf::from("pnpm-lock.yaml"),
+        // pnpm can record settings here (e.g. minimumReleaseAgeExclude).
+        PathBuf::from("pnpm-workspace.yaml"),
         PathBuf::from("yarn.lock"),
         PathBuf::from("bun.lock"),
         PathBuf::from("bun.lockb"),
@@ -663,6 +685,54 @@ mod tests {
             fs::read(root.path().join("protected")).unwrap(),
             b"unrelated"
         );
+    }
+
+    #[test]
+    fn pnpm_member_backup_restores_the_workspace_root_files() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - web\n").unwrap();
+        fs::write(root.join("pnpm-lock.yaml"), "root lock before").unwrap();
+        let member = root.join("web");
+        fs::create_dir(&member).unwrap();
+        fs::write(member.join("package.json"), "member before").unwrap();
+        let dep = Dependency {
+            name: "vite".into(),
+            current_version: "8.3.5".into(),
+            latest_version: "8.4.3".into(),
+            ecosystem: Ecosystem::Npm,
+            declaration: None,
+            is_global: false,
+            origin: None,
+        };
+
+        let backup = prepare_local_backup(&dep, &member).unwrap().unwrap();
+        fs::write(root.join("pnpm-lock.yaml"), "root lock after").unwrap();
+        fs::write(
+            root.join("pnpm-workspace.yaml"),
+            "packages:\n  - web\nminimumReleaseAgeExclude:\n  - vite@8.4.3\n",
+        )
+        .unwrap();
+        fs::write(member.join("package.json"), "member after").unwrap();
+        fs::write(member.join("pnpm-lock.yaml"), "created by the upgrade").unwrap();
+        restore_backup(backup).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(root.join("pnpm-lock.yaml")).unwrap(),
+            "root lock before"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("pnpm-workspace.yaml")).unwrap(),
+            "packages:\n  - web\n"
+        );
+        assert_eq!(
+            fs::read_to_string(member.join("package.json")).unwrap(),
+            "member before"
+        );
+        assert!(!member.join("pnpm-lock.yaml").exists());
+        // The root manifest did not exist and must not be created.
+        assert!(!root.join("package.json").exists());
     }
 
     #[test]
