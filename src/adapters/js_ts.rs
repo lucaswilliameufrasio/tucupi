@@ -3,8 +3,58 @@ use anyhow::Result;
 use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+const PNPM_WORKSPACE: &str = "pnpm-workspace.yaml";
+const PNPM_LOCK: &str = "pnpm-lock.yaml";
+/// Lockfiles that make a directory an independent project of another manager.
+const OTHER_LOCKS: &[&str] = &[
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "deno.lock",
+];
+
+/// Where a directory sits in a pnpm workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PnpmLayout {
+    /// The directory holds `pnpm-workspace.yaml`. pnpm refuses `add` here
+    /// without `--workspace-root` once the workspace has members.
+    Root,
+    /// The directory has no lockfile of its own and belongs to the workspace
+    /// rooted at the given path, which holds the shared `pnpm-lock.yaml`.
+    Member(PathBuf),
+}
+
+/// Detects a pnpm workspace around `dir`. The search for a workspace root
+/// stops at the repository boundary (a directory containing `.git`), and a
+/// directory with a lockfile of another manager is never treated as part of
+/// a pnpm workspace.
+pub fn pnpm_layout(dir: &Path) -> Option<PnpmLayout> {
+    if OTHER_LOCKS.iter().any(|f| dir.join(f).exists()) {
+        return None;
+    }
+    if dir.join(PNPM_WORKSPACE).is_file() {
+        return Some(PnpmLayout::Root);
+    }
+    if dir.join(PNPM_LOCK).exists() || dir.join(".git").exists() {
+        return None;
+    }
+    let mut current = dir.parent();
+    while let Some(candidate) = current {
+        if candidate.join(PNPM_WORKSPACE).is_file() && candidate.join(PNPM_LOCK).is_file() {
+            return Some(PnpmLayout::Member(candidate.to_path_buf()));
+        }
+        if candidate.join(".git").exists() {
+            return None;
+        }
+        current = candidate.parent();
+    }
+    None
+}
 
 #[derive(Deserialize, Debug)]
 struct PackageJson {
@@ -43,7 +93,8 @@ impl JsTsAdapter {
         let deno_lock = read_lock(dir, &["deno.lock"], &mut report.issues).await;
         let modules_lock = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
             .iter()
-            .any(|f| dir.join(f).is_file());
+            .any(|f| dir.join(f).is_file())
+            || matches!(pnpm_layout(dir), Some(PnpmLayout::Member(_)));
         for filename in ["package.json", "deno.json", "deno.jsonc"] {
             let content = match tokio::fs::read_to_string(dir.join(filename)).await {
                 Ok(content) => content,
@@ -211,6 +262,51 @@ mod tests {
         }});
         assert_eq!(npm_locked_version(&lock, "dep"), Some("1.9.0"));
         assert_eq!(npm_locked_version(&lock, "missing"), None);
+    }
+
+    #[test]
+    fn pnpm_layout_finds_root_and_members_inside_the_repository() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::write(root.join(PNPM_WORKSPACE), "packages:\n  - 'apps/*'\n").unwrap();
+        std::fs::write(root.join(PNPM_LOCK), "").unwrap();
+        let member = root.join("apps/web");
+        std::fs::create_dir_all(&member).unwrap();
+        assert_eq!(pnpm_layout(root), Some(PnpmLayout::Root));
+        assert_eq!(
+            pnpm_layout(&member),
+            Some(PnpmLayout::Member(root.to_path_buf()))
+        );
+
+        // A nested project with its own npm lockfile is independent.
+        let npm = root.join("tools");
+        std::fs::create_dir(&npm).unwrap();
+        std::fs::write(npm.join("package-lock.json"), "{}").unwrap();
+        assert_eq!(pnpm_layout(&npm), None);
+
+        // A nested repository stops the search.
+        let nested = root.join("vendor/other");
+        std::fs::create_dir_all(nested.join(".git")).unwrap();
+        assert_eq!(pnpm_layout(&nested), None);
+    }
+
+    #[test]
+    fn pnpm_layout_ignores_workspaces_beyond_the_repository() {
+        let outer = tempfile::tempdir().unwrap();
+        std::fs::write(outer.path().join(PNPM_WORKSPACE), "packages: []\n").unwrap();
+        std::fs::write(outer.path().join(PNPM_LOCK), "").unwrap();
+        let repo = outer.path().join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir(repo.join("web")).unwrap();
+        assert_eq!(pnpm_layout(&repo.join("web")), None);
+
+        // An ancestor workspace without a lockfile is not adopted either.
+        let bare = tempfile::tempdir().unwrap();
+        std::fs::create_dir(bare.path().join(".git")).unwrap();
+        std::fs::write(bare.path().join(PNPM_WORKSPACE), "packages: []\n").unwrap();
+        std::fs::create_dir(bare.path().join("web")).unwrap();
+        assert_eq!(pnpm_layout(&bare.path().join("web")), None);
     }
 
     #[test]
