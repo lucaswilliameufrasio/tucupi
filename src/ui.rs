@@ -501,6 +501,13 @@ pub fn render(f: &mut Frame, app: &mut App) {
         _ if !app.scan_issues.is_empty() => {
             format!("{}: {}", t("scan_incomplete"), app.scan_issues.join("; "))
         }
+        _ if !app.scan_notices.is_empty() => {
+            format!(
+                "{}: {}",
+                t("release_age_notices"),
+                app.scan_notices.join("; ")
+            )
+        }
         _ => t("status_ready").to_string(),
     };
 

@@ -42,6 +42,8 @@ This is the perfect metaphor for dependency management:
   - **Dart (Pub)**: runs `dart pub outdated --json`.
   - **Elixir (Hex)**: runs `mix hex.outdated`.
   - **Node/Bun/Deno/Pnpm/Yarn (NPM Registry)**: reads `package.json` or `deno.json(c)` and queries npm. npm and Deno lockfiles supply resolved versions; pnpm, Yarn and Bun use installed `node_modules` metadata when available; unsupported JSR imports appear in scan diagnostics.
+    - **pnpm workspaces**: from the workspace root tucupi runs `pnpm add --workspace-root`; from a member package it runs `pnpm add` there, which updates the shared root lockfile. Rollback also restores the root `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`.
+    - **pnpm `minimumReleaseAge`**: tucupi offers the newest release pnpm would accept under the project's policy instead of the registry's latest, because an explicit `pnpm add name@version` would otherwise add the version to `minimumReleaseAgeExclude`. The policy comes from the environment, the workspace's `pnpm-workspace.yaml`, the global pnpm `config.yaml`, or pnpm's default for the pinned version (1440 minutes since pnpm 11). `minimumReleaseAgeExclude` and `referenceTime` are honoured. A held-back latest is reported as a scan notice, not as an incomplete scan.
   - **PHP (Composer)**: runs `composer outdated --format=json`.
   - **Ruby (Bundler)**: runs `bundle outdated --parseable`.
   - **Python (pip)**: uses the project `.venv` interpreter for discovery, preview and upgrade when available; otherwise uses pip from PATH.

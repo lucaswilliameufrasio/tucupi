@@ -172,6 +172,7 @@ pub struct App {
     pub target_dir: PathBuf,
     pub active_tab: Tab,
     pub scan_issues: Vec<String>,
+    pub scan_notices: Vec<String>,
     pub local_deps: Vec<Dependency>,
     pub global_deps: Vec<Dependency>,
     pub local_selection: Vec<SelectionState>,
@@ -237,6 +238,7 @@ impl App {
             target_dir,
             active_tab,
             scan_issues: Vec::new(),
+            scan_notices: Vec::new(),
             local_deps: Vec::new(),
             global_deps: Vec::new(),
             local_selection: Vec::new(),
@@ -772,6 +774,7 @@ impl App {
         };
         self.status = AppStatus::Scanning;
         self.scan_issues.clear();
+        self.scan_notices.clear();
         self.local_deps.clear();
         self.global_deps.clear();
         self.local_selection.clear();
@@ -1919,7 +1922,11 @@ impl App {
                     for issue in &report.issues {
                         self.append_upgrade_log(t("scan_incomplete"), issue.clone());
                     }
+                    for notice in &report.notices {
+                        self.append_upgrade_log(t("release_age_notices"), notice.clone());
+                    }
                     self.scan_issues = report.issues;
+                    self.scan_notices = report.notices;
                     self.handle_event(AppEvent::ScanFinished(
                         attempt,
                         Tab::Local,
