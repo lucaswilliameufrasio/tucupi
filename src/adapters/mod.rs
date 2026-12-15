@@ -10,6 +10,7 @@ pub mod pacman;
 pub mod php;
 pub mod python;
 mod registry;
+pub mod release_age;
 pub mod ruby;
 
 use crate::models::Dependency;
@@ -19,6 +20,10 @@ use std::path::Path;
 pub struct ScanReport {
     pub dependencies: Vec<Dependency>,
     pub issues: Vec<String>,
+    /// Informational findings that do not make the scan incomplete, such as
+    /// releases held back by pnpm's minimumReleaseAge.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
 }
 
 impl ScanReport {
@@ -27,6 +32,7 @@ impl ScanReport {
             Ok(part) => {
                 self.dependencies.extend(part.dependencies);
                 self.issues.extend(part.issues);
+                self.notices.extend(part.notices);
             }
             Err(error) => self.issues.push(format!("{label}: {error:#}")),
         }
@@ -38,6 +44,7 @@ impl From<Vec<Dependency>> for ScanReport {
         Self {
             dependencies,
             issues: Vec::new(),
+            notices: Vec::new(),
         }
     }
 }
