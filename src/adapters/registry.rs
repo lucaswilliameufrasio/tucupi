@@ -71,12 +71,16 @@ async fn release_age_choice(
     }
     let cutoff = policy.cutoff(OffsetDateTime::now_utc());
     let url = package_url(registry, name);
-    let head = client.head(url.clone()).send().await?.error_for_status()?;
-    let modified = head
-        .headers()
-        .get(reqwest::header::LAST_MODIFIED)
-        .and_then(|v| v.to_str().ok())
-        .and_then(parse_http_date);
+    // The HEAD request is only a shortcut: a registry that rejects HEAD, rate
+    // limits it or times out falls through to the packument.
+    let modified = match client.head(url.clone()).send().await {
+        Ok(head) if head.status().is_success() => head
+            .headers()
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_http_date),
+        _ => None,
+    };
     if modified.is_some_and(|m| m <= cutoff) {
         return Ok((Choice::Latest, None));
     }
@@ -115,6 +119,52 @@ async fn release_age_choice(
         choose(policy, name, current, latest, &published, &versions, cutoff),
         latest_published,
     ))
+}
+
+/// The lowest version an npm requirement admits (`^1.2.0`, `>=1 <2`,
+/// `1.x`, `1.0.0 - 2.0.0`, alternatives joined by `||`), or `None` when some
+/// alternative has no lower bound.
+fn requirement_floor(requirement: &str) -> Option<Version> {
+    let bound = |token: &str| {
+        let token = token.trim_start_matches(['>', '=', '^', '~', 'v']);
+        let mut parts: Vec<&str> = token
+            .split('.')
+            .map(|p| if matches!(p, "x" | "X" | "*") { "0" } else { p })
+            .collect();
+        if parts.first().is_none_or(|p| p.is_empty()) {
+            return None;
+        }
+        parts.resize(3.max(parts.len()), "0");
+        Version::parse(&parts.join(".")).ok()
+    };
+    requirement
+        .split("||")
+        .map(|alternative| {
+            let alternative = alternative.split(" - ").next().unwrap_or(alternative);
+            // `>= 1.0.0` is one comparator: glue a bare operator to its version.
+            let mut tokens: Vec<String> = Vec::new();
+            let mut operator = String::new();
+            for token in alternative.split_whitespace() {
+                if token
+                    .chars()
+                    .all(|c| matches!(c, '<' | '>' | '=' | '^' | '~'))
+                {
+                    operator.push_str(token);
+                } else {
+                    tokens.push(std::mem::take(&mut operator) + token);
+                }
+            }
+            tokens
+                .iter()
+                .filter(|token| {
+                    !token.starts_with('<') && !matches!(token.as_str(), "*" | "x" | "X")
+                })
+                .filter_map(|token| bound(token))
+                .max()
+        })
+        .collect::<Option<Vec<Version>>>()?
+        .into_iter()
+        .min()
 }
 
 fn parse_http_date(value: &str) -> Option<OffsetDateTime> {
@@ -175,7 +225,16 @@ pub(super) async fn check(
                         &client,
                         &registry,
                         &candidate.name,
-                        candidate.resolved.as_deref(),
+                        // Without a resolved version the declared minimum is
+                        // the floor: never offer something below it.
+                        candidate
+                            .resolved
+                            .clone()
+                            .or_else(|| {
+                                requirement_floor(&candidate.declaration.requirement)
+                                    .map(|v| v.to_string())
+                            })
+                            .as_deref(),
                         &latest,
                         &policy,
                     )
@@ -235,6 +294,93 @@ pub(super) async fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::release_age::PolicyInputs;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn requirement_floor_reads_npm_ranges() {
+        let floor = |r: &str| requirement_floor(r).map(|v| v.to_string());
+        assert_eq!(floor("^8.4.0").as_deref(), Some("8.4.0"));
+        assert_eq!(floor(">=1.0.0").as_deref(), Some("1.0.0"));
+        assert_eq!(floor(">=1.0.0 <2.0.0").as_deref(), Some("1.0.0"));
+        assert_eq!(floor("1.x").as_deref(), Some("1.0.0"));
+        assert_eq!(floor("~2.3").as_deref(), Some("2.3.0"));
+        assert_eq!(floor("1.2.0 - 2.0.0").as_deref(), Some("1.2.0"));
+        assert_eq!(floor("^2.0.0 || ^1.4.0").as_deref(), Some("1.4.0"));
+        assert_eq!(floor(">= 1.0.0 < 2.0.0").as_deref(), Some("1.0.0"));
+        assert_eq!(floor("< 2.0.0"), None);
+        assert_eq!(floor("*"), None);
+        assert_eq!(floor("<2.0.0"), None);
+        assert_eq!(floor("latest"), None);
+    }
+
+    #[tokio::test]
+    async fn release_age_choice_survives_a_registry_that_rejects_head() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let now = OffsetDateTime::now_utc();
+        let at = |days: i64| {
+            (now - time::Duration::days(days))
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+        };
+        let packument = format!(
+            r#"{{"versions":{{"1.0.0":{{}},"1.1.0":{{}},"2.0.0":{{}}}},"time":{{"1.0.0":"{}","1.1.0":"{}","2.0.0":"{}"}}}}"#,
+            at(30),
+            at(20),
+            at(0)
+        );
+        let server = tokio::spawn(async move {
+            let mut methods = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                let method = String::from_utf8_lossy(&request)
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .to_string();
+                let (status, body) = if method == "HEAD" {
+                    ("405 Method Not Allowed", String::new())
+                } else {
+                    ("200 OK", packument.clone())
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+                methods.push(method);
+            }
+            methods
+        });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let policy = ReleaseAgePolicy::resolve(PolicyInputs {
+            project_yaml: Some("minimumReleaseAge: 1440\n".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let (choice, _) = release_age_choice(
+            &client,
+            &format!("http://{addr}/"),
+            "pkg",
+            Some("1.0.0"),
+            "2.0.0",
+            &policy,
+        )
+        .await
+        .unwrap();
+        assert_eq!(choice, Choice::Older("1.1.0".into()));
+        assert_eq!(server.await.unwrap(), ["HEAD", "GET"]);
+    }
 
     #[test]
     fn http_dates_parse_as_utc() {
