@@ -45,4 +45,5 @@ pub mod rollback;
 pub mod same_user_supervisor;
 pub mod secrets;
 pub mod security;
+pub mod transitive;
 pub mod ui;

@@ -10,6 +10,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const EXTERNAL_REQUEST_LIMIT: usize = 8;
 pub(crate) const OSV_QUERY: &str = "https://api.osv.dev/v1/query";
+/// Batch endpoint: answers only whether each version has advisories.
+pub(crate) const OSV_QUERY_BATCH: &str = "https://api.osv.dev/v1/querybatch";
+/// OSV accepts at most 1000 queries per batch request.
+const OSV_BATCH_LIMIT: usize = 1000;
 const VULN_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
 const FRESHNESS_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const PROVENANCE_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
@@ -226,6 +230,71 @@ impl SecurityChecker {
         let vulns = osv_res.vulns.into_iter().map(parse_osv_vuln).collect();
         Ok(vulns)
     }
+    /// Screens many versions at once. Returns, in order, whether OSV knows an
+    /// advisory for each `(name, version)`; details come from `check_osv_at`.
+    pub(crate) async fn osv_batch_hits(
+        &self,
+        url: &str,
+        packages: &[(String, String)],
+        ecosystem: Ecosystem,
+    ) -> Result<Vec<bool>> {
+        #[derive(Deserialize)]
+        struct BatchResult {
+            #[serde(default)]
+            vulns: Vec<serde_json::Value>,
+            #[serde(default)]
+            next_page_token: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BatchResponse {
+            #[serde(default)]
+            results: Vec<BatchResult>,
+        }
+        let mut hits = Vec::with_capacity(packages.len());
+        for chunk in packages.chunks(OSV_BATCH_LIMIT) {
+            let _permit = acquire_external_request().await;
+            let queries: Vec<serde_json::Value> = chunk
+                .iter()
+                .map(|(name, version)| {
+                    json!({"package": {"name": name, "ecosystem": ecosystem.osv_name()}, "version": version})
+                })
+                .collect();
+            let response = self
+                .client
+                .post(url)
+                .json(&json!({ "queries": queries }))
+                .send()
+                .await
+                .context("Failed to send batch request to OSV.dev")?;
+            if !response.status().is_success() {
+                return Err(anyhow::anyhow!(
+                    "OSV.dev returned status {}",
+                    response.status()
+                ));
+            }
+            let body = response
+                .text()
+                .await
+                .context("Failed to read response body")?;
+            let batch: BatchResponse =
+                serde_json::from_str(&body).context("Failed to parse OSV batch response JSON")?;
+            if batch.results.len() != chunk.len() {
+                return Err(anyhow::anyhow!(
+                    "OSV.dev answered {} of {} queries",
+                    batch.results.len(),
+                    chunk.len()
+                ));
+            }
+            hits.extend(
+                batch
+                    .results
+                    .iter()
+                    .map(|result| !result.vulns.is_empty() || result.next_page_token.is_some()),
+            );
+        }
+        Ok(hits)
+    }
+
     async fn check_nvd(&self, name: &str, version: &str) -> Result<Vec<VulnerabilityInfo>> {
         let _permit = acquire_external_request().await;
         let search = format!("{} {}", name, version);

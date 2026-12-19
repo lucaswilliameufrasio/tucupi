@@ -73,6 +73,8 @@ pub async fn run(dir: &Path) -> (u8, serde_json::Value) {
             findings.push(json!({"dependency":dep,"vulnerability":vuln}));
         }
     }
+    let transitive = crate::transitive::scan(dir, &config).await;
+    scan.issues.extend(transitive.issues.iter().cloned());
     let (code, status) = if !scan.issues.is_empty() {
         (3, "incomplete")
     } else if !blocked.is_empty() {
@@ -82,6 +84,6 @@ pub async fn run(dir: &Path) -> (u8, serde_json::Value) {
     };
     (
         code,
-        json!({"status":status,"dependencies":scan.dependencies,"issues":scan.issues,"notices":scan.notices,"findings":findings,"blocked":blocked}),
+        json!({"status":status,"dependencies":scan.dependencies,"issues":scan.issues,"notices":scan.notices,"findings":findings,"blocked":blocked,"transitive":{"checked":transitive.checked,"findings":transitive.findings}}),
     )
 }

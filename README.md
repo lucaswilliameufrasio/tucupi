@@ -21,9 +21,31 @@ The table lists update candidates. `?` means the resolved version is unknown. An
 | `tucupi --interactive` | Select several upgrades in a batch |
 | `tucupi --global` | Open the global packages tab |
 | `tucupi check --format json /path/to/project` | Check local update candidates against project policy without opening a terminal or applying upgrades |
+| `tucupi update --transitive vite /path/to/project` | Update a vulnerable transitive JavaScript package within the ranges the project already declares |
 
-The CI report contains `status`, `dependencies`, `findings`, `blocked`, and `issues`. Exit **0** means the check completed without a policy block (updates or advisory findings may exist); **2** means blocked; **3** means incomplete, retaining known blocks in `blocked`. Invocation errors exit **1**. For authenticated NVD requests, the headless command reads `TUCUPI_NVD_API_KEY` from the CI environment.
+The CI report contains `status`, `dependencies`, `findings`, `blocked`, `issues`, and `transitive`. Exit **0** means the check completed without a policy block (updates or advisory findings may exist); **2** means blocked; **3** means incomplete, retaining known blocks in `blocked`. Invocation errors exit **1**. For authenticated NVD requests, the headless command reads `TUCUPI_NVD_API_KEY` from the CI environment.
 
+
+### Vulnerable transitive packages
+
+The update table lists direct dependencies only. For npm and pnpm projects,
+Tucupi also reads every version in the lockfile, screens the transitive ones
+against OSV in one batch request per 1000 packages, and reports who pulls each
+vulnerable version in (`transitive.findings` in the CI report, with
+`transitive.checked`).
+
+`tucupi update --transitive <package> [directory]` asks the package manager to
+re-resolve that package inside the existing ranges: `pnpm update --no-save`
+(with `--recursive` in a workspace, run at the workspace root) or
+`npm update --no-save`. pnpm applies its `minimumReleaseAge`; for npm, Tucupi
+adds `--before` when `block_too_fresh` is enabled. Only the lockfile may
+change: if any `package.json` or `pnpm-workspace.yaml` changes, or the command
+fails, the lockfile and manifests are restored. The command then rechecks the
+installed versions and names those still vulnerable with their dependents,
+since the fix needs a newer version of a dependent. Exit **0** means nothing
+vulnerable remains, **2** that vulnerable versions remain, **3** that the
+recheck was incomplete, and **1** that the update failed. `--format json`
+prints the report as JSON.
 Alternatively, install with `cargo binstall tucupi`. To update from source, repeat the install command and verify with `tucupi --version`. Optional [review providers](docs/review-provider-status.md) have [separate prerequisites and experiments](docs/review-experiments.md). For Homebrew baseline lookup, `GITHUB_TOKEN` raises the GitHub API rate limit. On Arch/CachyOS, run `sudo -v` before root-requiring upgrades.
 
 ## 🤔 Why "Tucupi"?
@@ -293,6 +315,7 @@ src/
 ├── config.rs         tucupi.toml parser
 ├── models.rs         Core types (Ecosystem, Dependency, Vulnerability)
 ├── security.rs       OSV.dev vulnerability checker
+├── transitive.rs     Vulnerable transitive npm/pnpm packages (scan and update)
 ├── review.rs         Package source review (residual diff + scan + LLM)
 ├── i18n.rs           Internationalization (pt-BR / en)
 └── adapters/         Ecosystem-specific outdated checkers

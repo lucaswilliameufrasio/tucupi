@@ -25,6 +25,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return tucupi::secrets::run_config_command(&args[2..]);
     }
 
+    if args.get(1).map(String::as_str) == Some("update") {
+        std::process::exit(tucupi::transitive::run_cli(&args[2..]).await.into());
+    }
+
     if args.get(1).map(String::as_str) == Some("recovery") {
         #[cfg(target_os = "linux")]
         if args.len() == 3 && args[2] == "init" {
