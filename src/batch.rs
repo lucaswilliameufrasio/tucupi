@@ -458,6 +458,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: Some(42),
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -553,6 +554,7 @@ mod impact_tests {
             outcome: ItemOutcome::Upgraded,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: vec!["synthetic-log".into()],
         };
@@ -620,6 +622,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Upgraded,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: vec!["synthetic-log".into()],
             };
@@ -750,6 +753,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -1184,6 +1188,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1259,6 +1264,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1406,6 +1412,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: Some(2),
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1547,6 +1554,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1632,6 +1640,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: attempt,
             logs: Vec::new(),
         };
@@ -1729,6 +1738,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: Some(2),
             logs: Vec::new(),
         };
@@ -1793,6 +1803,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1840,6 +1851,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: Some(2),
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1873,6 +1885,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1907,6 +1920,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: Some(1),
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -1963,6 +1977,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: Some(1),
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2000,6 +2015,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: Some(2),
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2063,6 +2079,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2090,6 +2107,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: Some(1),
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2148,6 +2166,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2206,6 +2225,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: Some(1),
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2269,6 +2289,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2377,6 +2398,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2468,6 +2490,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2551,6 +2574,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2625,6 +2649,7 @@ mod impact_tests {
                     outcome: ItemOutcome::Upgraded,
                     review_pending: None,
                     upgrade_pending: None,
+                    queued: false,
                     security_pending: None,
                     logs: Vec::new(),
                 }],
@@ -2700,6 +2725,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Blocked("policy".into()),
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2744,6 +2770,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -2887,6 +2914,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -2971,6 +2999,7 @@ mod impact_tests {
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -3013,6 +3042,7 @@ mod impact_tests {
                 outcome: ItemOutcome::Pending,
                 review_pending: None,
                 upgrade_pending: None,
+                queued: false,
                 security_pending: None,
                 logs: Vec::new(),
             };
@@ -3070,6 +3100,9 @@ struct BatchItem {
     outcome: ItemOutcome,
     review_pending: Option<u64>,
     upgrade_pending: Option<u64>,
+    /// Passed every check and waits for the project's grouped install, so
+    /// coupled packages (peer dependencies) are resolved in one command.
+    queued: bool,
     security_pending: Option<u64>,
     logs: Vec<String>,
 }
@@ -3123,6 +3156,8 @@ enum BatchEvent {
     ReviewChecked(usize, u64, ReviewReport),
     ReviewFailed(usize, u64),
     UpgradeFinished(usize, u64, Result<(), String>),
+    /// A grouped install finished; it covers every queued item with this attempt.
+    GroupUpgradeFinished(u64, Result<(), String>),
     UpgradeLog(usize, u64, String),
     ImpactChecked(u64, Vec<(String, crate::impact::ImpactPreview)>),
 }
@@ -3198,6 +3233,7 @@ pub async fn run(
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         };
@@ -3309,7 +3345,20 @@ pub async fn run(
                     }
                     BatchEvent::UpgradeFinished(index, attempt, result) => {
                         let is_done = process_upgrade_finished(&mut screen, index, attempt, result);
-                        if is_done {
+                        if is_done && settle_executing(&mut screen, &target_dir, &event_tx) {
+                            if let BatchScreen::Executing { items, .. } =
+                                std::mem::replace(&mut screen, BatchScreen::Scanning(None))
+                            {
+                                screen = BatchScreen::Report {
+                                    items,
+                                    scan_error: false,
+                                };
+                            }
+                        }
+                    }
+                    BatchEvent::GroupUpgradeFinished(attempt, result) => {
+                        let is_done = process_group_finished(&mut screen, attempt, result);
+                        if is_done && settle_executing(&mut screen, &target_dir, &event_tx) {
                             if let BatchScreen::Executing { items, .. } =
                                 std::mem::replace(&mut screen, BatchScreen::Scanning(None))
                             {
@@ -3329,7 +3378,7 @@ pub async fn run(
                             &target_dir,
                             &event_tx,
                         );
-                        if is_done {
+                        if is_done && settle_executing(&mut screen, &target_dir, &event_tx) {
                             if let BatchScreen::Executing { items, .. } =
                                 std::mem::replace(&mut screen, BatchScreen::Scanning(None))
                             {
@@ -3342,7 +3391,7 @@ pub async fn run(
                     }
                     BatchEvent::ReviewFailed(index, attempt) => {
                         let is_done = process_review_failure(&mut screen, index, attempt);
-                        if is_done {
+                        if is_done && settle_executing(&mut screen, &target_dir, &event_tx) {
                             if let BatchScreen::Executing { items, .. } =
                                 std::mem::replace(&mut screen, BatchScreen::Scanning(None))
                             {
@@ -3376,7 +3425,8 @@ pub async fn run(
                 &config,
                 &target_dir,
                 &event_tx,
-            ) {
+            ) && settle_executing(&mut screen, &target_dir, &event_tx)
+            {
                 if let BatchScreen::Executing { items, .. } =
                     std::mem::replace(&mut screen, BatchScreen::Scanning(None))
                 {
@@ -3531,6 +3581,7 @@ fn apply_scan_results(screen: &mut BatchScreen, attempt: u64, all_deps: Vec<Depe
             outcome: ItemOutcome::Pending,
             review_pending: None,
             upgrade_pending: None,
+            queued: false,
             security_pending: None,
             logs: Vec::new(),
         })
@@ -3608,7 +3659,7 @@ fn append_batch_log(screen: &mut BatchScreen, index: usize, attempt: u64, line: 
             items,
             current_cursor,
             ..
-        } if *current_cursor == index => {
+        } if *current_cursor == index || items.get(index).is_some_and(|item| item.queued) => {
             let Some(item) = items.get_mut(index) else {
                 return false;
             };
@@ -3949,6 +4000,14 @@ fn process_security_checked(
         },
         &[&dependency.name, &dependency.latest_version],
     );
+    if groupable(dependency, target_dir) {
+        // Installed together with the project's other queued packages once
+        // every item has been checked; see `spawn_group_upgrade`.
+        item.queued = true;
+        *progress_message = tf("exec_queued", &[&dependency.name]);
+        *current_cursor = current_cursor.saturating_add(1);
+        return *current_cursor >= items.len();
+    }
     if !spawn_item_upgrade(item, index, target_dir, event_tx) {
         *current_cursor = current_cursor.saturating_add(1);
         return *current_cursor >= items.len();
@@ -4115,6 +4174,287 @@ fn spawn_upgrade(
         ));
         return;
     };
+    spawn_command(
+        index,
+        attempt,
+        dependency,
+        vec![vec![(command, args)]],
+        target_dir,
+        event_tx,
+        BatchEvent::UpgradeFinished,
+    );
+}
+
+/// JavaScript package managers accept several `name@version` specs in one
+/// command and resolve them together, which coupled packages need: with npm,
+/// installing a plugin that peers on a new major of its host fails until the
+/// host is upgraded, and upgrading the host alone leaves an invalid tree.
+const GROUPED_MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "bun", "deno"];
+
+fn groupable(dependency: &Dependency, target_dir: &Path) -> bool {
+    !dependency.is_global
+        && dependency.ecosystem == Ecosystem::Npm
+        && get_upgrade_cmd(dependency, target_dir)
+            .is_some_and(|(program, _)| GROUPED_MANAGERS.contains(&program.as_str()))
+}
+
+/// Builds one command for the queued items that share the first item's
+/// program and options: the per-package spec is the last argument of each
+/// single-package command. Returns the command and the indices it covers.
+fn group_command(
+    items: &[BatchItem],
+    queued: &[usize],
+    target_dir: &Path,
+) -> Option<(String, Vec<String>, Vec<usize>)> {
+    let (program, mut args) = get_upgrade_cmd(&items[*queued.first()?].dependency, target_dir)?;
+    let prefix = args[..args.len().saturating_sub(1)].to_vec();
+    let mut covered = vec![queued[0]];
+    for &index in &queued[1..] {
+        let Some((other, other_args)) = get_upgrade_cmd(&items[index].dependency, target_dir)
+        else {
+            continue;
+        };
+        let Some((spec, other_prefix)) = other_args.split_last() else {
+            continue;
+        };
+        if other == program && other_prefix == prefix.as_slice() {
+            args.push(spec.clone());
+            covered.push(index);
+        }
+    }
+    Some((program, args, covered))
+}
+
+/// npm checks the peer dependencies of the packages already in the tree
+/// before pruning them, so replacing a plugin whose old version pulled in a
+/// child that peers on the old host fails with ERESOLVE even when every
+/// requested version is compatible. Removing the covered packages first and
+/// installing them again, each in its original section, lets npm resolve them
+/// from scratch without `--force` or `--legacy-peer-deps`.
+fn npm_reinstall_plan(
+    items: &[BatchItem],
+    covered: &[usize],
+    program: &str,
+    args: &[String],
+    target_dir: &Path,
+) -> Option<Vec<(String, Vec<String>)>> {
+    if program != "npm" || args.first().map(String::as_str) != Some("install") {
+        return None;
+    }
+    let specs = &args[1..];
+    if specs.len() != covered.len() || specs.iter().any(|spec| spec.starts_with('-')) {
+        return None;
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(target_dir.join("package.json")).ok()?)
+            .ok()?;
+    const SECTIONS: [(&str, &str); 3] = [
+        ("dependencies", "--save-prod"),
+        ("devDependencies", "--save-dev"),
+        ("optionalDependencies", "--save-optional"),
+    ];
+    let section_of = |name: &str| {
+        SECTIONS
+            .iter()
+            .position(|(key, _)| manifest.get(key).and_then(|s| s.get(name)).is_some())
+    };
+    let mut by_section: Vec<Vec<String>> = vec![Vec::new(); SECTIONS.len()];
+    let mut names = Vec::new();
+    for (&index, spec) in covered.iter().zip(specs) {
+        let name = &items[index].dependency.name;
+        by_section[section_of(name)?].push(spec.clone());
+        names.push(name.clone());
+    }
+    // A direct dependency that peers on a replaced package keeps its old
+    // version in the tree after `npm uninstall`, so it is removed too and
+    // installed again at the version already locked: it does not move.
+    let lock: Option<serde_json::Value> =
+        std::fs::read_to_string(target_dir.join("package-lock.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+    if let Some(packages) = lock.as_ref().and_then(|lock| lock.get("packages")) {
+        let direct: Vec<String> = SECTIONS
+            .iter()
+            .filter_map(|(key, _)| manifest.get(key)?.as_object())
+            .flat_map(|section| section.keys().cloned())
+            .collect();
+        loop {
+            let mut added = false;
+            for name in &direct {
+                if names.contains(name) {
+                    continue;
+                }
+                let entry = packages.get(format!("node_modules/{name}"));
+                let peers_on_replaced = entry
+                    .and_then(|entry| entry.get("peerDependencies"))
+                    .and_then(|peers| peers.as_object())
+                    .is_some_and(|peers| names.iter().any(|n| peers.contains_key(n)));
+                let version = entry
+                    .and_then(|entry| entry.get("version"))
+                    .and_then(|version| version.as_str());
+                if let (true, Some(version), Some(section)) =
+                    (peers_on_replaced, version, section_of(name))
+                {
+                    by_section[section].push(format!("{name}@{version}"));
+                    names.push(name.clone());
+                    added = true;
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+    }
+    let mut plan = vec![(
+        "npm".to_string(),
+        std::iter::once("uninstall".to_string())
+            .chain(names)
+            .collect(),
+    )];
+    for ((_, flag), specs) in SECTIONS.iter().zip(by_section) {
+        if !specs.is_empty() {
+            let args = ["install".to_string(), flag.to_string()]
+                .into_iter()
+                .chain(specs)
+                .collect();
+            plan.push(("npm".to_string(), args));
+        }
+    }
+    Some(plan)
+}
+
+/// Called whenever the cursor may have passed the last item. Starts the next
+/// grouped install if any item is queued; returns true once nothing is left
+/// to run and the batch can report.
+fn settle_executing(
+    screen: &mut BatchScreen,
+    target_dir: &Path,
+    event_tx: &mpsc::UnboundedSender<BatchEvent>,
+) -> bool {
+    settle_executing_with_counter(screen, target_dir, event_tx, &NEXT_BATCH_ATTEMPT)
+}
+
+fn settle_executing_with_counter(
+    screen: &mut BatchScreen,
+    target_dir: &Path,
+    event_tx: &mpsc::UnboundedSender<BatchEvent>,
+    counter: &std::sync::atomic::AtomicU64,
+) -> bool {
+    let BatchScreen::Executing {
+        items,
+        current_cursor,
+        progress_message,
+    } = screen
+    else {
+        return false;
+    };
+    if *current_cursor < items.len()
+        || items
+            .iter()
+            .any(|item| item.upgrade_pending.is_some() || item.review_pending.is_some())
+    {
+        return false;
+    }
+    loop {
+        let queued: Vec<usize> = (0..items.len()).filter(|&i| items[i].queued).collect();
+        if queued.is_empty() {
+            return true;
+        }
+        let Some((command, args, covered)) = group_command(items, &queued, target_dir) else {
+            for index in queued {
+                items[index].queued = false;
+                items[index].outcome = ItemOutcome::Failed(t("upgrade_unsupported").to_string());
+            }
+            continue;
+        };
+        let Some(attempt) = next_batch_attempt(counter) else {
+            for index in covered {
+                items[index].queued = false;
+                items[index].outcome =
+                    ItemOutcome::Blocked(t("batch_attempt_exhausted").to_string());
+            }
+            continue;
+        };
+        let names: Vec<&str> = covered
+            .iter()
+            .map(|&i| items[i].dependency.name.as_str())
+            .collect();
+        *progress_message = tf("exec_group_upgrading", &[&names.join(", ")]);
+        for &index in &covered {
+            items[index].upgrade_pending = Some(attempt);
+        }
+        let first = covered[0];
+        let mut plans = vec![vec![(command.clone(), args.clone())]];
+        if let Some(plan) = npm_reinstall_plan(items, &covered, &command, &args, target_dir) {
+            plans.push(plan);
+        }
+        spawn_command(
+            first,
+            attempt,
+            &items[first].dependency,
+            plans,
+            target_dir,
+            event_tx,
+            |_, attempt, result| BatchEvent::GroupUpgradeFinished(attempt, result),
+        );
+        return false;
+    }
+}
+
+/// Applies a grouped install's result to every item it covered.
+fn process_group_finished(
+    screen: &mut BatchScreen,
+    attempt: u64,
+    result: Result<(), String>,
+) -> bool {
+    let BatchScreen::Executing {
+        items,
+        current_cursor,
+        progress_message,
+    } = screen
+    else {
+        return false;
+    };
+    let mut names = Vec::new();
+    for item in items.iter_mut() {
+        if !item.queued || item.upgrade_pending != Some(attempt) {
+            continue;
+        }
+        item.queued = false;
+        item.upgrade_pending = None;
+        match &result {
+            Ok(()) => {
+                if !matches!(item.outcome, ItemOutcome::ForceUpgraded) {
+                    item.outcome = ItemOutcome::Upgraded;
+                }
+            }
+            Err(error) => item.outcome = ItemOutcome::Failed(error.clone()),
+        }
+        names.push(item.dependency.name.clone());
+    }
+    if names.is_empty() {
+        return false;
+    }
+    let names = names.join(", ");
+    *progress_message = match &result {
+        Ok(()) => tf("exec_ok_msg", &[&names]),
+        Err(error) => tf("exec_failed_msg", &[&names, error]),
+    };
+    *current_cursor >= items.len()
+}
+
+/// Runs one package-manager command with a local backup, restoring it on
+/// failure. `finish` builds the completion event; logs go to item `index`.
+#[allow(clippy::too_many_arguments)]
+fn spawn_command(
+    index: usize,
+    attempt: u64,
+    dependency: &Dependency,
+    plans: Vec<Vec<(String, Vec<String>)>>,
+    target_dir: &Path,
+    event_tx: &mpsc::UnboundedSender<BatchEvent>,
+    finish: fn(usize, u64, Result<(), String>) -> BatchEvent,
+) {
     let (line_tx, line_rx) = mpsc::unbounded_channel::<String>();
     let log_event_tx = event_tx.clone();
     let log_task = tokio::spawn(forward_batch_logs(index, attempt, line_rx, log_event_tx));
@@ -4130,7 +4470,7 @@ fn spawn_upgrade(
                 Err(error) => {
                     drop(line_tx);
                     let _ = log_task.await;
-                    let _ = upgrade_tx.send(BatchEvent::UpgradeFinished(
+                    let _ = upgrade_tx.send(finish(
                         index,
                         attempt,
                         Err(tf("backup_prepare_failed", &[&error.to_string()])),
@@ -4140,7 +4480,60 @@ fn spawn_upgrade(
             }
         };
 
-        let upgrade_result = run_upgrade_process(&command, args, &target, Some(line_tx)).await;
+        let mut backup = backup;
+        let mut upgrade_result = Err(t("upgrade_unsupported").to_string());
+        for (plan_index, plan) in plans.iter().enumerate() {
+            if plan_index > 0 {
+                // Start the next plan from the original files, not from what
+                // the failed attempt may have left behind.
+                if let Some(previous) = backup.take() {
+                    if let Err(restore_error) = restore_backup(previous) {
+                        let error = upgrade_result.clone().err().unwrap_or_default();
+                        upgrade_result = Err(tf(
+                            "backup_restore_failed",
+                            &[&error, &restore_error.to_string()],
+                        ));
+                        break;
+                    }
+                    match prepare_local_backup(&dependency_for_backup, &target) {
+                        Ok(fresh) => backup = fresh,
+                        Err(error) => {
+                            upgrade_result =
+                                Err(tf("backup_prepare_failed", &[&error.to_string()]));
+                            break;
+                        }
+                    }
+                }
+                let _ = line_tx.send(t("exec_retry_reinstall").to_string());
+            }
+            upgrade_result = Ok(());
+            let mut peer_conflict = false;
+            for (command, args) in plan {
+                // The error message keeps only the tail of the output, so the
+                // npm error code is detected while the lines are forwarded.
+                let (tee_tx, mut tee_rx) = mpsc::unbounded_channel::<String>();
+                let forward_tx = line_tx.clone();
+                let tee = tokio::spawn(async move {
+                    let mut seen = false;
+                    while let Some(line) = tee_rx.recv().await {
+                        seen |= line.contains("code ERESOLVE");
+                        let _ = forward_tx.send(line);
+                    }
+                    seen
+                });
+                upgrade_result =
+                    run_upgrade_process(command, args.clone(), &target, Some(tee_tx)).await;
+                peer_conflict = tee.await.unwrap_or(false);
+                if upgrade_result.is_err() {
+                    break;
+                }
+            }
+            let retry = upgrade_result.is_err() && peer_conflict;
+            if !retry {
+                break;
+            }
+        }
+        drop(line_tx);
         let _ = log_task.await;
         let upgrade_result = match upgrade_result {
             Ok(()) => {
@@ -4164,7 +4557,7 @@ fn spawn_upgrade(
                 }
             }
         };
-        let _ = upgrade_tx.send(BatchEvent::UpgradeFinished(index, attempt, upgrade_result));
+        let _ = upgrade_tx.send(finish(index, attempt, upgrade_result));
     });
 }
 
@@ -5201,5 +5594,288 @@ fn process_review_checked(
                 *current_cursor >= items.len()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    fn npm_item(name: &str, latest: &str) -> BatchItem {
+        BatchItem {
+            dependency: Dependency {
+                name: name.into(),
+                current_version: "1.0.0".into(),
+                latest_version: latest.into(),
+                ecosystem: Ecosystem::Npm,
+                declaration: None,
+                is_global: false,
+                origin: None,
+            },
+            selection: SelectionState::Safe,
+            vulns: None,
+            outcome: ItemOutcome::Pending,
+            review_pending: None,
+            upgrade_pending: None,
+            queued: true,
+            security_pending: None,
+            logs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn coupled_npm_packages_share_one_command() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
+        let items = vec![
+            npm_item("@sveltejs/vite-plugin-svelte", "7.3.3"),
+            npm_item("vite", "8.4.4"),
+        ];
+        assert!(groupable(&items[0].dependency, dir.path()));
+        let (program, args, covered) = group_command(&items, &[0, 1], dir.path()).unwrap();
+        assert_eq!(program, "npm");
+        assert_eq!(
+            args,
+            [
+                "install",
+                "@sveltejs/vite-plugin-svelte@7.3.3",
+                "vite@8.4.4"
+            ]
+        );
+        assert_eq!(covered, [0, 1]);
+    }
+
+    #[test]
+    fn pnpm_workspace_root_options_are_kept_once() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - web\n").unwrap();
+        std::fs::write(root.join("pnpm-lock.yaml"), "").unwrap();
+        let items = vec![npm_item("vite", "8.4.4"), npm_item("vitest", "5.1.2")];
+        let (program, args, _) = group_command(&items, &[0, 1], root).unwrap();
+        assert_eq!(program, "pnpm");
+        assert_eq!(
+            args,
+            ["add", "--workspace-root", "vite@8.4.4", "vitest@5.1.2"]
+        );
+    }
+
+    #[test]
+    fn non_javascript_and_global_packages_are_not_grouped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cargo = npm_item("serde", "1.0.1").dependency;
+        cargo.ecosystem = Ecosystem::Cargo;
+        assert!(!groupable(&cargo, dir.path()));
+        let mut global = npm_item("typescript", "6.0.0").dependency;
+        global.is_global = true;
+        assert!(!groupable(&global, dir.path()));
+    }
+
+    #[test]
+    fn npm_reinstall_plan_keeps_each_package_in_its_section() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"dependencies":{"svelte":"^5"},"devDependencies":{"vite":"^7","@sveltejs/vite-plugin-svelte":"^6"}}"#,
+        )
+        .unwrap();
+        let items = vec![
+            npm_item("@sveltejs/vite-plugin-svelte", "7.3.3"),
+            npm_item("vite", "8.4.4"),
+            npm_item("svelte", "5.60.0"),
+        ];
+        let args: Vec<String> = [
+            "install",
+            "@sveltejs/vite-plugin-svelte@7.3.3",
+            "vite@8.4.4",
+            "svelte@5.60.0",
+        ]
+        .map(String::from)
+        .to_vec();
+        let plan = npm_reinstall_plan(&items, &[0, 1, 2], "npm", &args, dir.path()).unwrap();
+        let plan: Vec<Vec<&str>> = plan
+            .iter()
+            .map(|(program, args)| {
+                std::iter::once(program.as_str())
+                    .chain(args.iter().map(String::as_str))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            plan,
+            [
+                vec![
+                    "npm",
+                    "uninstall",
+                    "@sveltejs/vite-plugin-svelte",
+                    "vite",
+                    "svelte"
+                ],
+                vec!["npm", "install", "--save-prod", "svelte@5.60.0"],
+                vec![
+                    "npm",
+                    "install",
+                    "--save-dev",
+                    "@sveltejs/vite-plugin-svelte@7.3.3",
+                    "vite@8.4.4"
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn npm_reinstall_plan_reinstalls_peer_holders_at_their_locked_version() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"devDependencies":{"@sveltejs/adapter-static":"^3.0.0","@sveltejs/kit":"^2.0.0","@sveltejs/vite-plugin-svelte":"^4.0.0","svelte":"^5.0.0","vite":"^5.4.0"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("package-lock.json"),
+            r#"{"packages":{
+                "node_modules/@sveltejs/adapter-static":{"version":"3.0.10","peerDependencies":{"@sveltejs/kit":"^2.0.0"}},
+                "node_modules/@sveltejs/kit":{"version":"2.70.3","peerDependencies":{"vite":"^8.0.0","@sveltejs/vite-plugin-svelte":"^7.0.0"}},
+                "node_modules/svelte":{"version":"5.57.2"}}}"#,
+        )
+        .unwrap();
+        let items = vec![
+            npm_item("@sveltejs/vite-plugin-svelte", "7.3.3"),
+            npm_item("vite", "8.4.4"),
+        ];
+        let args: Vec<String> = [
+            "install",
+            "@sveltejs/vite-plugin-svelte@7.3.3",
+            "vite@8.4.4",
+        ]
+        .map(String::from)
+        .to_vec();
+        let plan = npm_reinstall_plan(&items, &[0, 1], "npm", &args, dir.path()).unwrap();
+        assert_eq!(
+            plan[0].1,
+            [
+                "uninstall",
+                "@sveltejs/vite-plugin-svelte",
+                "vite",
+                "@sveltejs/kit",
+                "@sveltejs/adapter-static"
+            ]
+        );
+        assert_eq!(
+            plan[1].1,
+            [
+                "install",
+                "--save-dev",
+                "@sveltejs/vite-plugin-svelte@7.3.3",
+                "vite@8.4.4",
+                "@sveltejs/kit@2.70.3",
+                "@sveltejs/adapter-static@3.0.10"
+            ]
+        );
+        assert_eq!(plan.len(), 2);
+    }
+
+    #[test]
+    fn npm_reinstall_plan_needs_every_package_declared() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"devDependencies":{"vite":"^7"}}"#,
+        )
+        .unwrap();
+        let items = vec![npm_item("vite", "8.4.4"), npm_item("transitive", "2.0.0")];
+        let args: Vec<String> = ["install", "vite@8.4.4", "transitive@2.0.0"]
+            .map(String::from)
+            .to_vec();
+        assert!(npm_reinstall_plan(&items, &[0, 1], "npm", &args, dir.path()).is_none());
+        let pnpm: Vec<String> = ["add", "vite@8.4.4"].map(String::from).to_vec();
+        assert!(npm_reinstall_plan(&items, &[0], "pnpm", &pnpm, dir.path()).is_none());
+    }
+
+    fn executing(items: Vec<BatchItem>) -> BatchScreen {
+        let cursor = items.len();
+        BatchScreen::Executing {
+            items,
+            current_cursor: cursor,
+            progress_message: String::new(),
+        }
+    }
+
+    #[test]
+    fn group_result_applies_to_every_covered_item() {
+        let mut items = vec![
+            npm_item("a", "2.0.0"),
+            npm_item("b", "2.0.0"),
+            npm_item("c", "2.0.0"),
+        ];
+        items[0].upgrade_pending = Some(7);
+        items[1].upgrade_pending = Some(7);
+        items[1].outcome = ItemOutcome::ForceUpgraded;
+        items[2].upgrade_pending = Some(8);
+        let mut screen = executing(items);
+        assert!(process_group_finished(&mut screen, 7, Ok(())));
+        let BatchScreen::Executing { items, .. } = &screen else {
+            unreachable!()
+        };
+        assert!(matches!(items[0].outcome, ItemOutcome::Upgraded));
+        assert!(matches!(items[1].outcome, ItemOutcome::ForceUpgraded));
+        assert!(items[..2]
+            .iter()
+            .all(|i| !i.queued && i.upgrade_pending.is_none()));
+        assert!(items[2].queued && items[2].upgrade_pending == Some(8));
+
+        assert!(process_group_finished(
+            &mut screen,
+            8,
+            Err("ERESOLVE".into())
+        ));
+        let BatchScreen::Executing { items, .. } = &screen else {
+            unreachable!()
+        };
+        assert!(matches!(&items[2].outcome, ItemOutcome::Failed(e) if e == "ERESOLVE"));
+        // A stale attempt changes nothing.
+        assert!(!process_group_finished(&mut screen, 7, Ok(())));
+    }
+
+    #[test]
+    fn settle_waits_for_checks_and_reports_when_nothing_is_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut items = vec![npm_item("a", "2.0.0")];
+        items[0].queued = false;
+        let mut screen = BatchScreen::Executing {
+            items: items.clone(),
+            current_cursor: 0,
+            progress_message: String::new(),
+        };
+        assert!(
+            !settle_executing(&mut screen, dir.path(), &tx),
+            "checks still running"
+        );
+        let mut screen = executing(items);
+        assert!(settle_executing(&mut screen, dir.path(), &tx));
+    }
+
+    #[test]
+    fn exhausted_attempts_block_the_group_without_spawning() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let counter = std::sync::atomic::AtomicU64::new(u64::MAX);
+        let mut screen = executing(vec![npm_item("a", "2.0.0"), npm_item("b", "2.0.0")]);
+        assert!(settle_executing_with_counter(
+            &mut screen,
+            dir.path(),
+            &tx,
+            &counter
+        ));
+        let BatchScreen::Executing { items, .. } = &screen else {
+            unreachable!()
+        };
+        assert!(items
+            .iter()
+            .all(|i| !i.queued && matches!(i.outcome, ItemOutcome::Blocked(_))));
+        assert!(rx.try_recv().is_err());
     }
 }

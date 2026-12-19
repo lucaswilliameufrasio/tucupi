@@ -62,6 +62,16 @@ This is the perfect metaphor for dependency management:
   - npm-check-style multi-select checklist using Space/arrows.
   - Three-state selection: `[ ]` skip → `[✓]` safe upgrade → `[⚡]` force upgrade.
   - Runs all selected upgrades and shows a final report.
+  - JavaScript packages of the same project are installed together in one
+    command (`npm install a@x b@y`, `pnpm add a@x b@y`) after every item passes
+    its checks, so coupled packages, such as a Vite plugin and Vite, are
+    resolved as a set. If npm still refuses with `ERESOLVE` because packages
+    already in the tree peer on the old versions, tucupi restores the backup and
+    retries once: it runs `npm uninstall` for the selected packages and for the
+    direct dependencies that peer on them, then installs them again in their
+    original sections. Those direct dependencies are reinstalled at the version
+    already locked, so only their declared range narrows (`^2.0.0` becomes
+    `^2.70.3`). It never uses `--force` or `--legacy-peer-deps`.
 
 Before an upgrade, Tucupi warns that indirect package changes are not fully
 audited and asks for confirmation. Both interfaces show Homebrew's
