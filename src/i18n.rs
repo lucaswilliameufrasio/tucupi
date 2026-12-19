@@ -178,6 +178,7 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("impact_cleanup_blocked", "A limpeza da prévia de impacto não foi verificada. Atualizações estão bloqueadas nesta sessão.");
         m.insert("batch_impact_cleanup_unknown", "Cancelamento da prévia solicitado; a limpeza dos processos não foi verificada. Não há bloqueio compartilhado persistente após a saída.");
         m.insert("batch_upgrade_quit_wait", "Aguarde a conclusão da atualização antes de sair.");
+        m.insert("batch_group_quit_wait", "Há pacotes na fila para a instalação conjunta; aguarde a instalação antes de sair.");
         m.insert("batch_upgrade_exit_unknown", "Saída com atualização em andamento: conclusão e recuperação não foram verificadas.");
         m.insert("review_codex_auth_missing", "O modo de autenticação do Codex não foi configurado. O provedor permanece desativado porque seu isolamento não foi verificado; a revisão é inconclusiva.");
         m.insert("review_codex_auth_invalid", "O modo de autenticação do Codex é inválido. O provedor permanece desativado porque seu isolamento não foi verificado; a revisão é inconclusiva.");
@@ -259,6 +260,9 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("review_audit_result", "Revisão de código-fonte [{0}: {1}]");
         m.insert("exec_skipped", "[IGNORADO] {0} — vulnerável, sem força habilitada");
         m.insert("exec_upgrading", "Atualizando {0} para {1}...");
+        m.insert("exec_queued", "{0} verificado; será instalado junto com os outros pacotes do projeto");
+        m.insert("exec_group_upgrading", "Instalando juntos: {0}...");
+        m.insert("exec_retry_reinstall", "O npm recusou por conflito com a árvore antiga (ERESOLVE); removendo e instalando os pacotes de novo, cada um na sua seção");
         m.insert("upgrade_unsupported", "Atualização não suportada para este ecossistema e escopo.");
         m.insert("exec_forced_msg", "[FORÇADO] {0} — atualização forçada concluída");
         m.insert("exec_ok_msg", "[OK] {0} — atualização concluída");
@@ -452,6 +456,7 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("impact_cleanup_blocked", "Impact preview cleanup was not verified. Updates are blocked in this session.");
         m.insert("batch_impact_cleanup_unknown", "Preview cancellation requested; process cleanup was not verified. There is no shared persistent block after exit.");
         m.insert("batch_upgrade_quit_wait", "Wait for the upgrade to finish before quitting.");
+        m.insert("batch_group_quit_wait", "Packages are queued for the grouped install; wait for it to finish before quitting.");
         m.insert("batch_upgrade_exit_unknown", "Exited while an upgrade was in progress: completion and recovery were not verified.");
         m.insert("review_codex_auth_missing", "The Codex authentication mode is not configured. The provider remains disabled because its isolation is unverified; the source review is inconclusive.");
         m.insert("review_codex_auth_invalid", "The Codex authentication mode is invalid. The provider remains disabled because its isolation is unverified; the source review is inconclusive.");
@@ -530,6 +535,9 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("review_audit_result", "Source review [{0}: {1}]");
         m.insert("exec_skipped", "[SKIPPED] {0} — vulnerable, force not enabled");
         m.insert("exec_upgrading", "Upgrading {0} to {1}...");
+        m.insert("exec_queued", "{0} checked; it will be installed together with the project's other packages");
+        m.insert("exec_group_upgrading", "Installing together: {0}...");
+        m.insert("exec_retry_reinstall", "npm refused because of the old tree (ERESOLVE); removing and installing the packages again, each in its section");
         m.insert("upgrade_unsupported", "Upgrade is not supported for this ecosystem and scope.");
         m.insert("exec_forced_msg", "[FORCED] {0} — force upgrade completed");
         m.insert("exec_ok_msg", "[OK] {0} — upgrade completed");
