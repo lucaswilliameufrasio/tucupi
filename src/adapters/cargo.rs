@@ -111,6 +111,7 @@ impl CargoAdapter {
             registry,
             Ecosystem::Cargo,
             candidates,
+            None,
             &mut report,
         )
         .await;

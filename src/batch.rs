@@ -3278,11 +3278,22 @@ pub async fn run(
                     BatchEvent::ScanFinished(attempt, all_deps) => {
                         if matches!(screen,BatchScreen::Scanning(Some(active)) if active == attempt)
                         {
-                            scan_warning = if all_deps.issues.is_empty() {
-                                String::new()
-                            } else {
-                                format!("{}: {}", t("scan_incomplete"), all_deps.issues.join("; "))
-                            };
+                            let mut warnings = Vec::new();
+                            if !all_deps.issues.is_empty() {
+                                warnings.push(format!(
+                                    "{}: {}",
+                                    t("scan_incomplete"),
+                                    all_deps.issues.join("; ")
+                                ));
+                            }
+                            if !all_deps.notices.is_empty() {
+                                warnings.push(format!(
+                                    "{}: {}",
+                                    t("release_age_notices"),
+                                    all_deps.notices.join("; ")
+                                ));
+                            }
+                            scan_warning = warnings.join(" | ");
                         }
                         apply_scan_results(&mut screen, attempt, all_deps.dependencies);
                     }

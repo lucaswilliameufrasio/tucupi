@@ -82,6 +82,6 @@ pub async fn run(dir: &Path) -> (u8, serde_json::Value) {
     };
     (
         code,
-        json!({"status":status,"dependencies":scan.dependencies,"issues":scan.issues,"findings":findings,"blocked":blocked}),
+        json!({"status":status,"dependencies":scan.dependencies,"issues":scan.issues,"notices":scan.notices,"findings":findings,"blocked":blocked}),
     )
 }
