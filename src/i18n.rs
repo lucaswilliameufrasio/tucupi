@@ -178,6 +178,7 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("impact_cleanup_blocked", "A limpeza da prévia de impacto não foi verificada. Atualizações estão bloqueadas nesta sessão.");
         m.insert("batch_impact_cleanup_unknown", "Cancelamento da prévia solicitado; a limpeza dos processos não foi verificada. Não há bloqueio compartilhado persistente após a saída.");
         m.insert("batch_upgrade_quit_wait", "Aguarde a conclusão da atualização antes de sair.");
+        m.insert("batch_group_quit_wait", "Há pacotes na fila para a instalação conjunta; aguarde a instalação antes de sair.");
         m.insert("batch_upgrade_exit_unknown", "Saída com atualização em andamento: conclusão e recuperação não foram verificadas.");
         m.insert("review_codex_auth_missing", "O modo de autenticação do Codex não foi configurado. O provedor permanece desativado porque seu isolamento não foi verificado; a revisão é inconclusiva.");
         m.insert("review_codex_auth_invalid", "O modo de autenticação do Codex é inválido. O provedor permanece desativado porque seu isolamento não foi verificado; a revisão é inconclusiva.");
@@ -455,6 +456,7 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("impact_cleanup_blocked", "Impact preview cleanup was not verified. Updates are blocked in this session.");
         m.insert("batch_impact_cleanup_unknown", "Preview cancellation requested; process cleanup was not verified. There is no shared persistent block after exit.");
         m.insert("batch_upgrade_quit_wait", "Wait for the upgrade to finish before quitting.");
+        m.insert("batch_group_quit_wait", "Packages are queued for the grouped install; wait for it to finish before quitting.");
         m.insert("batch_upgrade_exit_unknown", "Exited while an upgrade was in progress: completion and recovery were not verified.");
         m.insert("review_codex_auth_missing", "The Codex authentication mode is not configured. The provider remains disabled because its isolation is unverified; the source review is inconclusive.");
         m.insert("review_codex_auth_invalid", "The Codex authentication mode is invalid. The provider remains disabled because its isolation is unverified; the source review is inconclusive.");

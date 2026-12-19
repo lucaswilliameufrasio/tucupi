@@ -3640,16 +3640,31 @@ fn batch_upgrade_in_flight(screen: &BatchScreen) -> bool {
     matches!(screen, BatchScreen::Executing { items, .. } if items.iter().any(|item| item.upgrade_pending.is_some()))
 }
 
+/// Packages checked and waiting for the project's grouped install. The batch
+/// installs them on its own once the remaining checks finish, so quitting now
+/// would drop upgrades the user already approved.
+fn batch_group_queued(screen: &BatchScreen) -> bool {
+    matches!(screen, BatchScreen::Executing { items, .. } if items.iter().any(|item| item.queued))
+}
+
 fn request_batch_quit(screen: &mut BatchScreen, running: &mut bool) {
-    if batch_upgrade_in_flight(screen) {
-        if let BatchScreen::Executing {
-            progress_message, ..
-        } = screen
-        {
-            *progress_message = t("batch_upgrade_quit_wait").to_string();
-        }
+    let wait = if batch_upgrade_in_flight(screen) {
+        Some("batch_upgrade_quit_wait")
+    } else if batch_group_queued(screen) {
+        Some("batch_group_quit_wait")
     } else {
-        *running = false;
+        None
+    };
+    match wait {
+        Some(key) => {
+            if let BatchScreen::Executing {
+                progress_message, ..
+            } = screen
+            {
+                *progress_message = t(key).to_string();
+            }
+        }
+        None => *running = false,
     }
 }
 
@@ -4295,6 +4310,15 @@ fn npm_reinstall_plan(
                 if let (true, Some(version), Some(section)) =
                     (peers_on_replaced, version, section_of(name))
                 {
+                    // npm saves the reinstalled package as `^<locked>`. That
+                    // only narrows a caret range to its locked floor; for an
+                    // exact pin, a `~` range or a file:/git/alias spec it would
+                    // change what the manifest means, so the grouped install
+                    // runs without the reinstall step instead.
+                    let declared = manifest[SECTIONS[section].0][name.as_str()].as_str();
+                    if !declared.is_some_and(is_caret_range) {
+                        return None;
+                    }
                     by_section[section].push(format!("{name}@{version}"));
                     names.push(name.clone());
                     added = true;
@@ -4321,6 +4345,18 @@ fn npm_reinstall_plan(
         }
     }
     Some(plan)
+}
+
+/// `^1.2.3`, `^1.2` or `^1`: the only declarations npm's default `^<version>`
+/// save keeps equivalent apart from raising the floor.
+fn is_caret_range(spec: &str) -> bool {
+    spec.strip_prefix('^').is_some_and(|version| {
+        let parts: Vec<&str> = version.split('.').collect();
+        (1..=3).contains(&parts.len())
+            && parts
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// Called whenever the cursor may have passed the last item. Starts the next
@@ -5725,6 +5761,39 @@ mod group_tests {
     }
 
     #[test]
+    fn npm_reinstall_plan_skips_peer_holders_whose_spec_npm_would_rewrite() {
+        for declared in [
+            "3.0.10",
+            "~3.0.0",
+            "file:../adapter",
+            "github:o/r#v3",
+            ">=3",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(
+                dir.path().join("package.json"),
+                format!(r#"{{"devDependencies":{{"@sveltejs/adapter-static":"{declared}","vite":"^7.0.0"}}}}"#),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.path().join("package-lock.json"),
+                r#"{"packages":{"node_modules/@sveltejs/adapter-static":{"version":"3.0.10","peerDependencies":{"vite":"^8.0.0"}}}}"#,
+            )
+            .unwrap();
+            let items = vec![npm_item("vite", "8.4.4")];
+            let args: Vec<String> = ["install", "vite@8.4.4"].map(String::from).to_vec();
+            assert!(
+                npm_reinstall_plan(&items, &[0], "npm", &args, dir.path()).is_none(),
+                "{declared}"
+            );
+        }
+        assert!(is_caret_range("^3") && is_caret_range("^3.0") && is_caret_range("^3.0.0"));
+        assert!(
+            !is_caret_range("^3.0.0-beta.1") && !is_caret_range("^") && !is_caret_range("^3.x")
+        );
+    }
+
+    #[test]
     fn npm_reinstall_plan_reinstalls_peer_holders_at_their_locked_version() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -5836,6 +5905,31 @@ mod group_tests {
         assert!(matches!(&items[2].outcome, ItemOutcome::Failed(e) if e == "ERESOLVE"));
         // A stale attempt changes nothing.
         assert!(!process_group_finished(&mut screen, 7, Ok(())));
+    }
+
+    #[test]
+    fn quit_waits_while_packages_are_queued_for_the_group() {
+        let items = vec![npm_item("a", "2.0.0")];
+        assert!(items[0].queued && items[0].upgrade_pending.is_none());
+        let mut screen = executing(items);
+        let mut running = true;
+        request_batch_quit(&mut screen, &mut running);
+        assert!(running, "queued upgrades must not be dropped");
+        let BatchScreen::Executing {
+            progress_message, ..
+        } = &screen
+        else {
+            unreachable!()
+        };
+        assert_eq!(progress_message, t("batch_group_quit_wait"));
+        // Nothing has touched the project yet, so a forced exit is still clean.
+        assert!(batch_shutdown_status(&screen).is_ok());
+
+        let mut items = vec![npm_item("a", "2.0.0")];
+        items[0].queued = false;
+        let mut screen = executing(items);
+        request_batch_quit(&mut screen, &mut running);
+        assert!(!running);
     }
 
     #[test]
