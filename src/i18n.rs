@@ -259,6 +259,9 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("review_audit_result", "Revisão de código-fonte [{0}: {1}]");
         m.insert("exec_skipped", "[IGNORADO] {0} — vulnerável, sem força habilitada");
         m.insert("exec_upgrading", "Atualizando {0} para {1}...");
+        m.insert("exec_queued", "{0} verificado; será instalado junto com os outros pacotes do projeto");
+        m.insert("exec_group_upgrading", "Instalando juntos: {0}...");
+        m.insert("exec_retry_reinstall", "O npm recusou por conflito com a árvore antiga (ERESOLVE); removendo e instalando os pacotes de novo, cada um na sua seção");
         m.insert("upgrade_unsupported", "Atualização não suportada para este ecossistema e escopo.");
         m.insert("exec_forced_msg", "[FORÇADO] {0} — atualização forçada concluída");
         m.insert("exec_ok_msg", "[OK] {0} — atualização concluída");
@@ -530,6 +533,9 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("review_audit_result", "Source review [{0}: {1}]");
         m.insert("exec_skipped", "[SKIPPED] {0} — vulnerable, force not enabled");
         m.insert("exec_upgrading", "Upgrading {0} to {1}...");
+        m.insert("exec_queued", "{0} checked; it will be installed together with the project's other packages");
+        m.insert("exec_group_upgrading", "Installing together: {0}...");
+        m.insert("exec_retry_reinstall", "npm refused because of the old tree (ERESOLVE); removing and installing the packages again, each in its section");
         m.insert("upgrade_unsupported", "Upgrade is not supported for this ecosystem and scope.");
         m.insert("exec_forced_msg", "[FORCED] {0} — force upgrade completed");
         m.insert("exec_ok_msg", "[OK] {0} — upgrade completed");
