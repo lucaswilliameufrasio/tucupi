@@ -2196,9 +2196,17 @@ pub(crate) fn get_upgrade_cmd(
                     format!("{}@{}", dep.name, clean_version),
                 ];
 
-                if target_dir.join("pnpm-lock.yaml").exists() {
+                let pnpm_layout = crate::adapters::js_ts::pnpm_layout(target_dir);
+                if target_dir.join("pnpm-lock.yaml").exists() || pnpm_layout.is_some() {
+                    // A workspace member runs a plain `pnpm add` from its own
+                    // directory (pnpm updates the shared root lockfile); the
+                    // root itself needs --workspace-root.
                     cmd = "pnpm".to_string();
-                    args = vec!["add".to_string(), format!("{}@{}", dep.name, clean_version)];
+                    args = vec!["add".to_string()];
+                    if pnpm_layout == Some(crate::adapters::js_ts::PnpmLayout::Root) {
+                        args.push("--workspace-root".to_string());
+                    }
+                    args.push(format!("{}@{}", dep.name, clean_version));
                 } else if target_dir.join("yarn.lock").exists() {
                     cmd = "yarn".to_string();
                     args = vec!["add".to_string(), format!("{}@{}", dep.name, clean_version)];
@@ -5346,6 +5354,47 @@ mod tests {
         assert_eq!(
             arguments,
             vec!["install", "cargo-nextest", "--force", "--locked"]
+        );
+    }
+
+    #[test]
+    fn pnpm_workspace_upgrades_target_the_right_package() {
+        let dependency = Dependency {
+            name: "vite".to_string(),
+            current_version: "8.3.5".to_string(),
+            latest_version: "8.4.3".to_string(),
+            ecosystem: Ecosystem::Npm,
+            declaration: None,
+            is_global: false,
+            origin: None,
+        };
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - web\n").unwrap();
+        std::fs::write(root.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+        std::fs::create_dir(root.join("web")).unwrap();
+
+        // Root: pnpm refuses a plain `add` in a workspace root.
+        assert_eq!(
+            get_upgrade_cmd(&dependency, root).unwrap(),
+            (
+                "pnpm".into(),
+                vec!["add".into(), "--workspace-root".into(), "vite@8.4.3".into()]
+            )
+        );
+        // Member without its own lockfile: pnpm, never an npm fallback.
+        assert_eq!(
+            get_upgrade_cmd(&dependency, &root.join("web")).unwrap(),
+            ("pnpm".into(), vec!["add".into(), "vite@8.4.3".into()])
+        );
+
+        // A standalone pnpm project keeps the plain command.
+        let standalone = tempfile::tempdir().unwrap();
+        std::fs::write(standalone.path().join("pnpm-lock.yaml"), "").unwrap();
+        assert_eq!(
+            get_upgrade_cmd(&dependency, standalone.path()).unwrap(),
+            ("pnpm".into(), vec!["add".into(), "vite@8.4.3".into()])
         );
     }
 }
