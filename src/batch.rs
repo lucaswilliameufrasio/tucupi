@@ -4347,8 +4347,10 @@ fn npm_reinstall_plan(
     Some(plan)
 }
 
-/// `^1.2.3`, `^1.2` or `^1`: the only declarations npm's default `^<version>`
-/// save keeps equivalent apart from raising the floor.
+/// `^1.2.3`, `^1.2`, `^1`, `^0.2` or `^0.0.3`: the declarations npm's default
+/// `^<version>` save keeps equivalent apart from raising the floor. A caret
+/// stops at the first non-zero part, so it must be written out: `^0` or
+/// `^0.0` saved as `^0.2.5` would narrow the range.
 fn is_caret_range(spec: &str) -> bool {
     spec.strip_prefix('^').is_some_and(|version| {
         let parts: Vec<&str> = version.split('.').collect();
@@ -4356,6 +4358,7 @@ fn is_caret_range(spec: &str) -> bool {
             && parts
                 .iter()
                 .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            && (parts.len() == 3 || parts.iter().any(|part| part.bytes().any(|b| b != b'0')))
     })
 }
 
@@ -5791,6 +5794,8 @@ mod group_tests {
         assert!(
             !is_caret_range("^3.0.0-beta.1") && !is_caret_range("^") && !is_caret_range("^3.x")
         );
+        assert!(!is_caret_range("^0") && !is_caret_range("^0.0"));
+        assert!(is_caret_range("^0.2") && is_caret_range("^0.2.3") && is_caret_range("^0.0.3"));
     }
 
     #[test]
