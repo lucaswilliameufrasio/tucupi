@@ -266,6 +266,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                     _ => {}
                                 },
+                                Modal::Transitive { .. } => match key.code {
+                                    KeyCode::Esc | KeyCode::Char('t') | KeyCode::Char('q') => {
+                                        app.modal = Modal::None;
+                                    }
+                                    KeyCode::Up => app.transitive_cursor_move(false),
+                                    KeyCode::Down => app.transitive_cursor_move(true),
+                                    KeyCode::Enter => app.queue_transitive_selected(),
+                                    _ => {}
+                                },
                                 Modal::SecretInput { .. } => match key.code {
                                     KeyCode::Enter => app.save_nvd_key_from_input(),
                                     KeyCode::Esc => app.modal = Modal::None,
@@ -317,6 +326,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     KeyCode::Char('f') => app.trigger_upgrade_selected(true),
                                     KeyCode::Char('c') => app.check_security_selected(),
                                     KeyCode::Char('l') => app.open_log_popup(),
+                                    KeyCode::Char('t') => app.open_transitive(),
                                     KeyCode::Char('k') => app.open_secret_input(),
                                     KeyCode::Char('K') => app.remove_nvd_key(),
                                     KeyCode::Char('a') => app.open_review_settings(),

@@ -332,7 +332,7 @@ pub struct Finding {
     pub vulnerabilities: Vec<VulnerabilityInfo>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Scan {
     pub findings: Vec<Finding>,
     pub checked: usize,
@@ -369,12 +369,17 @@ pub(crate) async fn scan_at(dir: &Path, config: &Config, batch_url: &str, query_
     }
     let checker = SecurityChecker::new_with_config(config.osv_timeout_secs(), None);
     let hits = match checker
-        .osv_batch_hits(batch_url, &candidates, Ecosystem::Npm)
+        .osv_batch_hits(
+            batch_url,
+            &candidates,
+            Ecosystem::Npm,
+            std::time::Duration::from_secs(config.osv_timeout_secs().saturating_mul(4)),
+        )
         .await
     {
         Ok(hits) => hits,
         Err(error) => {
-            scan.issues.push(error.to_string());
+            scan.issues.push(format!("{error:#}"));
             return scan;
         }
     };
@@ -388,7 +393,7 @@ pub(crate) async fn scan_at(dir: &Path, config: &Config, batch_url: &str, query_
         {
             Ok(vulns) => vulns,
             Err(error) => {
-                scan.issues.push(format!("{name}@{version}: {error}"));
+                scan.issues.push(format!("{name}@{version}: {error:#}"));
                 continue;
             }
         };
@@ -646,7 +651,7 @@ pub(crate) async fn update_at(
                     });
                 }
             }
-            Err(error) => issues.push(format!("{package}@{version}: {error}")),
+            Err(error) => issues.push(format!("{package}@{version}: {error:#}")),
         }
     }
     Ok(UpdateReport {

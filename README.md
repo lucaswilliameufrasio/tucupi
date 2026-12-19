@@ -46,6 +46,12 @@ since the fix needs a newer version of a dependent. Exit **0** means nothing
 vulnerable remains, **2** that vulnerable versions remain, **3** that the
 recheck was incomplete, and **1** that the update failed. `--format json`
 prints the report as JSON.
+
+In the TUI, the screening runs in the background after each local scan; the
+bottom bar shows `t: N vulnerable transitive packages`. Press `t` to list them
+with their advisories and dependents, and `Enter` to run the same update for
+the selected package through the upgrade queue, with its output in the logs
+(`l`).
 Alternatively, install with `cargo binstall tucupi`. To update from source, repeat the install command and verify with `tucupi --version`. Optional [review providers](docs/review-provider-status.md) have [separate prerequisites and experiments](docs/review-experiments.md). For Homebrew baseline lookup, `GITHUB_TOKEN` raises the GitHub API rate limit. On Arch/CachyOS, run `sudo -v` before root-requiring upgrades.
 
 ## 🤔 Why "Tucupi"?
@@ -181,6 +187,7 @@ interpreted as an empty set of changes.
 | `f` | Force upgrade selected rows; force upgrades the focused row when none are selected |
 | `c` | Audit selected rows without upgrading; audits the focused row when none are selected |
 | `l` | Open upgrade logs popup (`y` copies the active log) |
+| `t` | List vulnerable transitive packages; `Enter` updates the selected one within the declared ranges |
 | `k` | Set NVD API key (masked input, stored in the system keychain) |
 | `K` | Remove the stored NVD API key |
 | `Esc` / `Enter` | Close modal dialogs |

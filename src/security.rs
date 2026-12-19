@@ -12,8 +12,9 @@ const EXTERNAL_REQUEST_LIMIT: usize = 8;
 pub(crate) const OSV_QUERY: &str = "https://api.osv.dev/v1/query";
 /// Batch endpoint: answers only whether each version has advisories.
 pub(crate) const OSV_QUERY_BATCH: &str = "https://api.osv.dev/v1/querybatch";
-/// OSV accepts at most 1000 queries per batch request.
-const OSV_BATCH_LIMIT: usize = 1000;
+/// OSV accepts up to 1000 queries per batch; smaller batches finish well
+/// within the per-request timeout even while other audits share the network.
+const OSV_BATCH_LIMIT: usize = 250;
 const VULN_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
 const FRESHNESS_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 const PROVENANCE_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
@@ -237,6 +238,7 @@ impl SecurityChecker {
         url: &str,
         packages: &[(String, String)],
         ecosystem: Ecosystem,
+        timeout: Duration,
     ) -> Result<Vec<bool>> {
         #[derive(Deserialize)]
         struct BatchResult {
@@ -252,30 +254,45 @@ impl SecurityChecker {
         }
         let mut hits = Vec::with_capacity(packages.len());
         for chunk in packages.chunks(OSV_BATCH_LIMIT) {
-            let _permit = acquire_external_request().await;
             let queries: Vec<serde_json::Value> = chunk
                 .iter()
                 .map(|(name, version)| {
                     json!({"package": {"name": name, "ecosystem": ecosystem.osv_name()}, "version": version})
                 })
                 .collect();
-            let response = self
-                .client
-                .post(url)
-                .json(&json!({ "queries": queries }))
-                .send()
-                .await
-                .context("Failed to send batch request to OSV.dev")?;
-            if !response.status().is_success() {
-                return Err(anyhow::anyhow!(
-                    "OSV.dev returned status {}",
-                    response.status()
-                ));
-            }
-            let body = response
-                .text()
-                .await
-                .context("Failed to read response body")?;
+            let payload = json!({ "queries": queries });
+            // One retry: a dropped connection should not hide a whole batch.
+            let mut attempt = 0;
+            let body = loop {
+                attempt += 1;
+                let result = async {
+                    let _permit = acquire_external_request().await;
+                    let response = self
+                        .client
+                        .post(url)
+                        .timeout(timeout)
+                        .json(&payload)
+                        .send()
+                        .await
+                        .context("Failed to send batch request to OSV.dev")?;
+                    if !response.status().is_success() {
+                        return Err(anyhow::anyhow!(
+                            "OSV.dev returned status {}",
+                            response.status()
+                        ));
+                    }
+                    response
+                        .text()
+                        .await
+                        .context("Failed to read response body")
+                }
+                .await;
+                match result {
+                    Ok(body) => break body,
+                    Err(_) if attempt < 2 => continue,
+                    Err(error) => return Err(error),
+                }
+            };
             let batch: BatchResponse =
                 serde_json::from_str(&body).context("Failed to parse OSV batch response JSON")?;
             if batch.results.len() != chunk.len() {
