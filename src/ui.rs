@@ -581,10 +581,36 @@ pub fn render(f: &mut Frame, app: &mut App) {
                 .border_style(Style::default().fg(Color::Red));
             let inner = block.inner(area);
             f.render_widget(block, area);
+            // Findings from a partial scan keep the incomplete warning above
+            // the list, so an empty-looking project is not read as clean.
+            let partial = matches!(&app.transitive,
+                crate::app::TransitiveView::Ready(scan)
+                    if !scan.findings.is_empty() && !scan.issues.is_empty());
             let parts = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Min(1), Constraint::Length(1)])
+                .constraints([
+                    Constraint::Length(if partial {
+                        // Word wrap can spill one line past the character
+                        // estimate; the extra line keeps the hint to rescan.
+                        let width = usize::from(inner.width.max(1));
+                        let lines = t("transitive_incomplete").chars().count().div_ceil(width) + 1;
+                        u16::try_from(lines.min(6)).unwrap_or(6)
+                    } else {
+                        0
+                    }),
+                    Constraint::Min(1),
+                    Constraint::Length(1),
+                ])
                 .split(inner);
+            if partial {
+                f.render_widget(
+                    Paragraph::new(t("transitive_incomplete"))
+                        .style(Style::default().fg(Color::Yellow))
+                        .wrap(Wrap { trim: true }),
+                    parts[0],
+                );
+            }
+            let parts = [parts[1], parts[2]];
             let message = match &app.transitive {
                 crate::app::TransitiveView::Idle => Some(t("transitive_unavailable")),
                 crate::app::TransitiveView::Scanning(_) => Some(t("transitive_scanning")),
@@ -1358,6 +1384,42 @@ mod tests {
                 .unwrap();
             assert!(status.success(), "locale {locale} failed");
         }
+    }
+
+    #[test]
+    fn transitive_modal_keeps_incomplete_warning_next_to_findings() {
+        let render_text = |issues: Vec<String>| {
+            let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+            let mut app = App::new(std::path::PathBuf::from("."), false);
+            app.transitive = crate::app::TransitiveView::Ready(crate::transitive::Scan {
+                findings: vec![crate::transitive::Finding {
+                    name: "synthetic-pkg".into(),
+                    version: "1.0.0".into(),
+                    dependents: vec!["parent".into()],
+                    vulnerabilities: Vec::new(),
+                }],
+                checked: 1,
+                issues,
+            });
+            app.modal = Modal::Transitive { cursor: 0 };
+            terminal.draw(|frame| render(frame, &mut app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .map(|y| {
+                    (0..buffer.area.width)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let warning: String = t("transitive_incomplete").chars().take(14).collect();
+        let partial = render_text(vec!["OSV timeout".into()]);
+        assert!(partial.contains("synthetic-pkg@1.0.0"), "{partial}");
+        assert!(partial.contains(&warning), "{partial}");
+        let complete = render_text(Vec::new());
+        assert!(complete.contains("synthetic-pkg@1.0.0"));
+        assert!(!complete.contains(&warning), "{complete}");
     }
 
     #[test]

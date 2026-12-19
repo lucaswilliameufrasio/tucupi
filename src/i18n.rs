@@ -273,6 +273,8 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("transitive_status", "t: {0} transitivas vulneráveis");
         m.insert("transitive_usage", "Uso: tucupi update --transitive <pacote> [diretório] [--format json]");
         m.insert("transitive_unsupported", "Atualização de dependência transitiva exige pnpm-lock.yaml ou package-lock.json em {0}");
+        m.insert("transitive_unsafe_path", "Atualização transitiva recusada em diretório do sistema: {0}");
+        m.insert("transitive_release_age_unsupported", "block_too_fresh está ativo, mas o pnpm {0} do projeto não tem minimumReleaseAge (exige 10.16+); atualização transitiva não executada.");
         m.insert("transitive_not_installed", "{0} não aparece no lockfile");
         m.insert("transitive_manifest_changed", "o comando alterou manifestos que deviam ficar intactos: {0}");
         m.insert("transitive_restored", "{0}. Lockfile e manifestos foram restaurados; rode a instalação congelada para alinhar o node_modules.");
@@ -570,6 +572,8 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("transitive_status", "t: {0} vulnerable transitive packages");
         m.insert("transitive_usage", "Usage: tucupi update --transitive <package> [directory] [--format json]");
         m.insert("transitive_unsupported", "Transitive updates need pnpm-lock.yaml or package-lock.json in {0}");
+        m.insert("transitive_unsafe_path", "Refusing a transitive update in a system directory: {0}");
+        m.insert("transitive_release_age_unsupported", "block_too_fresh is on, but the project's pnpm {0} has no minimumReleaseAge (needs 10.16+); the transitive update did not run.");
         m.insert("transitive_not_installed", "{0} is not in the lockfile");
         m.insert("transitive_manifest_changed", "the command changed manifests that must stay untouched: {0}");
         m.insert("transitive_restored", "{0}. The lockfile and manifests were restored; run a frozen install to realign node_modules.");

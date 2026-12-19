@@ -419,14 +419,32 @@ pub(crate) async fn scan_at(dir: &Path, config: &Config, batch_url: &str, query_
     scan
 }
 
+/// Minimum release age to pass pnpm when block_too_fresh is on: the longer of
+/// `very_recent_days` and the policy pnpm would apply anyway.
+fn pnpm_release_age_minutes(config: &Config, project_minutes: i64) -> Option<i64> {
+    if !config.block_too_fresh() {
+        return None;
+    }
+    let configured = config.very_recent_days().max(0).saturating_mul(24 * 60);
+    Some(configured.max(project_minutes)).filter(|&minutes| minutes > 0)
+}
+
 /// The command that re-resolves `package` inside the declared ranges.
 pub fn update_command(project: &Project, package: &str, config: &Config) -> (String, Vec<String>) {
     match project.manager {
         Manager::Pnpm => {
-            // pnpm applies the project's minimumReleaseAge on its own.
+            // pnpm applies the project's minimumReleaseAge on its own; with
+            // block_too_fresh the update also skips releases newer than
+            // `very_recent_days`, keeping the longer of the two ages.
             let mut args = vec!["update".to_string(), "--no-save".to_string()];
             if project.workspace {
                 args.push("--recursive".to_string());
+            }
+            let project_minutes =
+                crate::adapters::release_age::ReleaseAgePolicy::for_project(&project.root)
+                    .map_or(0, |policy| policy.minutes);
+            if let Some(minutes) = pnpm_release_age_minutes(config, project_minutes) {
+                args.push(format!("--config.minimum-release-age={minutes}"));
             }
             args.push(package.to_string());
             ("pnpm".to_string(), args)
@@ -496,16 +514,25 @@ fn manifests(root: &Path) -> Vec<PathBuf> {
 struct Snapshot(Vec<(PathBuf, Option<Vec<u8>>)>);
 
 impl Snapshot {
-    fn take(files: Vec<PathBuf>) -> Self {
-        Snapshot(
-            files
-                .into_iter()
-                .map(|path| {
-                    let bytes = std::fs::read(&path).ok();
-                    (path, bytes)
-                })
-                .collect(),
-        )
+    /// Only a missing file is recorded as absent (and removed on restore if
+    /// the update creates it); any other read error aborts, since restoring
+    /// would otherwise delete a file that exists.
+    fn take(files: Vec<PathBuf>) -> std::io::Result<Self> {
+        let mut entries = Vec::with_capacity(files.len());
+        for path in files {
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    return Err(std::io::Error::new(
+                        error.kind(),
+                        format!("{}: {error}", path.display()),
+                    ))
+                }
+            };
+            entries.push((path, bytes));
+        }
+        Ok(Snapshot(entries))
     }
 
     /// Manifests (everything but the lockfile) that differ now.
@@ -572,9 +599,40 @@ pub(crate) async fn update_at(
     query_url: &str,
 ) -> Result<UpdateReport, UpdateError> {
     use crate::i18n::tf;
+    // Same guard as direct upgrades: never run a package manager in a
+    // system directory, including the workspace root a member points to.
+    let unsafe_path = |path: &Path| {
+        UpdateError::Unsupported(tf("transitive_unsafe_path", &[&path.display().to_string()]))
+    };
+    if !crate::app::is_safe_path(dir) {
+        return Err(unsafe_path(dir));
+    }
     let project = detect(dir).ok_or_else(|| {
         UpdateError::Unsupported(tf("transitive_unsupported", &[&dir.display().to_string()]))
     })?;
+    if !crate::app::is_safe_path(&project.root) {
+        return Err(unsafe_path(&project.root));
+    }
+    // A workspace that was never installed has no lockfile to re-resolve, and
+    // `pnpm update` would create one. The scan reports it as incomplete.
+    if !project.lockfile.is_file() {
+        return Err(UpdateError::Unsupported(tf(
+            "transitive_unsupported",
+            &[&project.root.display().to_string()],
+        )));
+    }
+    // pnpm before 10.16 has no minimumReleaseAge and ignores the setting, so
+    // block_too_fresh could not be honoured.
+    if project.manager == Manager::Pnpm && config.block_too_fresh() {
+        if let Some(version) = crate::adapters::release_age::pinned_pnpm_version(&project.root)
+            .filter(|v| *v < semver::Version::new(10, 16, 0))
+        {
+            return Err(UpdateError::Unsupported(tf(
+                "transitive_release_age_unsupported",
+                &[&version.to_string()],
+            )));
+        }
+    }
     let read = |project: &Project| {
         LockGraph::read(project).map_err(|error| UpdateError::Failed(error.to_string()))
     };
@@ -594,7 +652,8 @@ pub(crate) async fn update_at(
         .chain(args.iter().cloned())
         .collect::<Vec<_>>()
         .join(" ");
-    let snapshot = Snapshot::take(protected_files(&project));
+    let snapshot = Snapshot::take(protected_files(&project))
+        .map_err(|error| UpdateError::Failed(error.to_string()))?;
     let result = crate::app::run_upgrade_process(&program, args, &project.root, log).await;
     let changed = snapshot.changed_manifests(&project.lockfile);
     if result.is_err() || !changed.is_empty() {
@@ -955,6 +1014,98 @@ snapshots:
         assert_eq!(detect(npm.path()).unwrap().manager, Manager::Npm);
     }
 
+    #[tokio::test]
+    async fn update_refuses_a_pnpm_workspace_without_lockfile() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("pnpm-workspace.yaml"), "packages:\n  - web\n").unwrap();
+        std::fs::write(root.join("package.json"), "{}").unwrap();
+        std::fs::create_dir(root.join("web")).unwrap();
+        std::fs::write(root.join("web/package.json"), "{}").unwrap();
+        // Still a pnpm project, so the scan can report the missing lockfile.
+        assert_eq!(detect(root).unwrap().manager, Manager::Pnpm);
+        let error = update_at(root, "vite", &Config::default(), None, "")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, UpdateError::Unsupported(_)));
+        assert!(!root.join("pnpm-lock.yaml").exists());
+    }
+
+    #[tokio::test]
+    async fn update_refuses_block_too_fresh_on_pnpm_without_release_age() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"packageManager":"pnpm@9.15.0"}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("pnpm-lock.yaml"), "").unwrap();
+        let mut config = Config::default();
+        config.security.block_too_fresh = Some(true);
+        let error = update_at(dir.path(), "vite", &config, None, "")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("9.15.0"), "{error}");
+    }
+
+    #[test]
+    fn pnpm_release_age_keeps_the_longer_policy() {
+        let mut config = Config::default();
+        assert_eq!(pnpm_release_age_minutes(&config, 10_080), None);
+        config.security.block_too_fresh = Some(true);
+        config.security.very_recent_days = Some(3);
+        assert_eq!(pnpm_release_age_minutes(&config, 0), Some(4320));
+        assert_eq!(pnpm_release_age_minutes(&config, 1440), Some(4320));
+        assert_eq!(pnpm_release_age_minutes(&config, 10_080), Some(10_080));
+        config.security.very_recent_days = Some(0);
+        assert_eq!(pnpm_release_age_minutes(&config, 0), None);
+    }
+
+    #[test]
+    fn pnpm_update_keeps_fresh_releases_out_when_policy_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pnpm-lock.yaml"), "").unwrap();
+        let project = detect(dir.path()).unwrap();
+        let mut config = Config::default();
+        let (_, args) = update_command(&project, "vite", &config);
+        assert!(!args.iter().any(|a| a.starts_with("--config.")));
+        config.security.block_too_fresh = Some(true);
+        config.security.very_recent_days = Some(3);
+        let (_, args) = update_command(&project, "vite", &config);
+        let minutes: i64 = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--config.minimum-release-age="))
+            .unwrap()
+            .parse()
+            .unwrap();
+        // A longer project or global minimumReleaseAge may raise it.
+        assert!(minutes >= 3 * 24 * 60);
+        assert_eq!(args.last().unwrap(), "vite");
+    }
+
+    #[tokio::test]
+    async fn update_refuses_system_directories() {
+        let error = update_at(Path::new("/usr/bin"), "vite", &Config::default(), None, "")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, UpdateError::Unsupported(_)));
+        assert!(error.to_string().contains("/usr/bin"));
+    }
+
+    #[test]
+    fn snapshot_refuses_files_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory where a manifest is expected cannot be read, but it
+        // exists: treating it as absent would delete it on restore.
+        std::fs::create_dir(dir.path().join("package.json")).unwrap();
+        assert!(Snapshot::take(vec![dir.path().join("package.json")]).is_err());
+        let missing = dir.path().join("pnpm-workspace.yaml");
+        let snapshot = Snapshot::take(vec![missing.clone()]).unwrap();
+        std::fs::write(&missing, "created").unwrap();
+        snapshot.restore().unwrap();
+        assert!(!missing.exists());
+    }
+
     #[test]
     fn npm_update_keeps_fresh_releases_out_when_policy_asks() {
         let dir = tempfile::tempdir().unwrap();
@@ -986,7 +1137,7 @@ snapshots:
         assert!(!files
             .iter()
             .any(|f| f.to_string_lossy().contains("node_modules")));
-        let snapshot = Snapshot::take(files);
+        let snapshot = Snapshot::take(files).unwrap();
         std::fs::write(root.join("pnpm-lock.yaml"), "new").unwrap();
         assert!(snapshot.changed_manifests(&project.lockfile).is_empty());
         std::fs::write(root.join("apps/web/package.json"), "{\"a\":2}").unwrap();

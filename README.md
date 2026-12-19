@@ -37,8 +37,11 @@ vulnerable version in (`transitive.findings` in the CI report, with
 `tucupi update --transitive <package> [directory]` asks the package manager to
 re-resolve that package inside the existing ranges: `pnpm update --no-save`
 (with `--recursive` in a workspace, run at the workspace root) or
-`npm update --no-save`. pnpm applies its `minimumReleaseAge`; for npm, Tucupi
-adds `--before` when `block_too_fresh` is enabled. Only the lockfile may
+`npm update --no-save`. pnpm applies its `minimumReleaseAge`. When
+`block_too_fresh` is enabled, Tucupi also keeps releases newer than
+`very_recent_days` out: pnpm gets `--config.minimum-release-age` with the
+longer of the two ages (a project pinned to pnpm older than 10.16, which has
+no release-age setting, is refused), and npm gets `--before`. Only the lockfile may
 change: if any `package.json` or `pnpm-workspace.yaml` changes, or the command
 fails, the lockfile and manifests are restored. The command then rechecks the
 installed versions and names those still vulnerable with their dependents,
