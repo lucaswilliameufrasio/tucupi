@@ -3325,7 +3325,7 @@ pub async fn run(
                             if !all_deps.notices.is_empty() {
                                 warnings.push(format!(
                                     "{}: {}",
-                                    t("release_age_notices"),
+                                    t("scan_notices"),
                                     all_deps.notices.join("; ")
                                 ));
                             }

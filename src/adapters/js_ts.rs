@@ -1,3 +1,4 @@
+use crate::i18n::tf;
 use crate::models::Ecosystem;
 use anyhow::Result;
 use reqwest::Client;
@@ -155,6 +156,11 @@ impl JsTsAdapter {
     }
 
     pub async fn check_outdated(&self, dir: &Path) -> Result<super::ScanReport> {
+        self.check_outdated_at(dir, "https://registry.npmjs.org")
+            .await
+    }
+
+    async fn check_outdated_at(&self, dir: &Path, registry: &str) -> Result<super::ScanReport> {
         let mut requirements = HashMap::new();
         let mut report = super::ScanReport::default();
         let mut candidates = Vec::new();
@@ -192,6 +198,51 @@ impl JsTsAdapter {
                 report.issues.push(format!("{filename}: {error}"));
             }
             for (name, requirement) in requirements.drain() {
+                if filename == "package.json" {
+                    if let Some(target) = npm_alias(&name, &requirement) {
+                        let resolved = installed_version(
+                            dir,
+                            &name,
+                            modules_lock,
+                            npm_lock.as_ref(),
+                            &mut report.issues,
+                        )
+                        .await;
+                        let deprecation = deprecation(
+                            &self.client,
+                            registry,
+                            &target.name,
+                            resolved.as_deref().unwrap_or(&target.version),
+                        )
+                        .await;
+                        match deprecation {
+                            Ok(Some(message)) => {
+                                let version = resolved.unwrap_or(target.version);
+                                report.notices.push(tf(
+                                    "deprecated_alias",
+                                    &[&name, &target.name, &version, &message],
+                                ));
+                                candidates.push(super::registry::Candidate {
+                                    resolved: Some(format!("{}@{version}", target.name)),
+                                    name,
+                                    declaration: crate::models::Declaration {
+                                        requirement,
+                                        manifest: filename.into(),
+                                        inherited: false,
+                                    },
+                                    replaces_alias: true,
+                                });
+                            }
+                            Ok(None) => report
+                                .issues
+                                .push(format!("{filename}: unsupported package source for {name}")),
+                            Err(error) => report
+                                .issues
+                                .push(format!("{} ({filename}): {error:#}", target.name)),
+                        }
+                        continue;
+                    }
+                }
                 if !registry_name(&name) || requirement.contains(':') || requirement.contains('/') {
                     report
                         .issues
@@ -207,16 +258,15 @@ impl JsTsAdapter {
                                 .as_str()
                         })
                         .map(str::to_owned)
-                } else if modules_lock {
-                    let installed = format!("node_modules/{name}/package.json");
-                    read_lock(dir, &[&installed], &mut report.issues)
-                        .await
-                        .and_then(|doc| doc.get("version")?.as_str().map(str::to_owned))
                 } else {
-                    npm_lock
-                        .as_ref()
-                        .and_then(|doc| npm_locked_version(doc, &name))
-                        .map(str::to_owned)
+                    installed_version(
+                        dir,
+                        &name,
+                        modules_lock,
+                        npm_lock.as_ref(),
+                        &mut report.issues,
+                    )
+                    .await
                 };
                 candidates.push(super::registry::Candidate {
                     name,
@@ -226,6 +276,7 @@ impl JsTsAdapter {
                         manifest: filename.into(),
                         inherited: false,
                     },
+                    replaces_alias: false,
                 });
             }
             if filename != "package.json" {
@@ -234,7 +285,7 @@ impl JsTsAdapter {
         }
         super::registry::check(
             &self.client,
-            "https://registry.npmjs.org",
+            registry,
             Ecosystem::Npm,
             candidates,
             super::release_age::ReleaseAgePolicy::for_project(dir).as_ref(),
@@ -263,6 +314,82 @@ async fn read_lock(
         break;
     }
     None
+}
+
+/// Version of `name` installed in `node_modules` (pnpm, yarn, bun) or
+/// recorded in the npm lockfile.
+async fn installed_version(
+    dir: &Path,
+    name: &str,
+    modules_lock: bool,
+    npm_lock: Option<&serde_json::Value>,
+    issues: &mut Vec<String>,
+) -> Option<String> {
+    if modules_lock {
+        let installed = format!("node_modules/{name}/package.json");
+        read_lock(dir, &[&installed], issues)
+            .await
+            .and_then(|doc| doc.get("version")?.as_str().map(str::to_owned))
+    } else {
+        npm_lock
+            .and_then(|doc| npm_locked_version(doc, name))
+            .map(str::to_owned)
+    }
+}
+
+/// Package and version (or range, or dist-tag) of an `npm:` specifier.
+#[derive(Debug, PartialEq, Eq)]
+struct NpmSpec {
+    name: String,
+    version: String,
+}
+
+fn split_npm_spec(value: &str) -> Option<NpmSpec> {
+    let start = if value.starts_with('@') {
+        value.find('/')? + 1
+    } else {
+        0
+    };
+    let end = value[start..].find('/').map_or(value.len(), |n| start + n);
+    let at = value[start..end].find('@').map(|n| start + n);
+    Some(NpmSpec {
+        name: value[..at.unwrap_or(end)].to_string(),
+        version: at.map_or("latest", |n| &value[n + 1..end]).to_string(),
+    })
+}
+
+/// The package a `package.json` entry aliases (`"vite": "npm:rolldown-vite@7"`),
+/// when it is a different registry package.
+fn npm_alias(name: &str, requirement: &str) -> Option<NpmSpec> {
+    let target = split_npm_spec(requirement.strip_prefix("npm:")?)?;
+    (target.name != name && registry_name(name) && registry_name(&target.name)).then_some(target)
+}
+
+/// The registry's deprecation message for `name` at `version` (an exact
+/// version or a dist-tag), if any.
+async fn deprecation(
+    client: &Client,
+    registry: &str,
+    name: &str,
+    version: &str,
+) -> Result<Option<String>> {
+    let mut url = reqwest::Url::parse(registry)?;
+    url.path_segments_mut()
+        .map_err(|()| anyhow::anyhow!("registry URL cannot be a base"))?
+        .push(name)
+        .push(version);
+    let body: serde_json::Value = client
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(body
+        .get("deprecated")
+        .and_then(|d| d.as_str())
+        .filter(|d| !d.is_empty())
+        .map(str::to_owned))
 }
 
 fn registry_name(name: &str) -> bool {
@@ -305,20 +432,11 @@ fn parse_deno(
             continue;
         }
         if let Some(value) = spec.strip_prefix("npm:") {
-            let start = if value.starts_with('@') {
-                let Some(slash) = value.find('/') else {
-                    issues.push(format!("Invalid package: {spec}"));
-                    continue;
-                };
-                slash + 1
-            } else {
-                0
+            let Some(NpmSpec { name, version }) = split_npm_spec(value) else {
+                issues.push(format!("Invalid package: {spec}"));
+                continue;
             };
-            let end = value[start..].find('/').map_or(value.len(), |n| start + n);
-            let at = value[start..end].find('@').map(|n| start + n);
-            let name = &value[..at.unwrap_or(end)];
-            let version = at.map_or("latest", |n| &value[n + 1..end]);
-            deps.insert(name.to_string(), version.to_string());
+            deps.insert(name, version);
         }
     }
     Ok(())
@@ -467,6 +585,131 @@ mod tests {
         std::fs::write(bare.path().join(PNPM_WORKSPACE), "packages: []\n").unwrap();
         std::fs::create_dir(bare.path().join("web")).unwrap();
         assert_eq!(pnpm_layout(&bare.path().join("web")), None);
+    }
+
+    #[test]
+    fn npm_alias_only_matches_another_registry_package() {
+        assert_eq!(
+            npm_alias("vite", "npm:rolldown-vite@latest"),
+            Some(NpmSpec {
+                name: "rolldown-vite".into(),
+                version: "latest".into()
+            })
+        );
+        assert_eq!(
+            npm_alias("pkg", "npm:@scope/pkg@^1.2"),
+            Some(NpmSpec {
+                name: "@scope/pkg".into(),
+                version: "^1.2".into()
+            })
+        );
+        assert_eq!(
+            npm_alias("lodash", "npm:lodash-es"),
+            Some(NpmSpec {
+                name: "lodash-es".into(),
+                version: "latest".into()
+            })
+        );
+        // Same package through npm: is not an alias; other sources are not npm.
+        assert_eq!(npm_alias("vite", "npm:vite@8"), None);
+        assert_eq!(npm_alias("vite", "^8.0.0"), None);
+        assert_eq!(npm_alias("vite", "github:vitejs/vite"), None);
+    }
+
+    /// Answers `count` GET requests, choosing each body by request path.
+    async fn serve_paths(
+        listener: tokio::net::TcpListener,
+        routes: HashMap<&'static str, &'static str>,
+        count: usize,
+    ) -> Vec<String> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let mut paths = Vec::new();
+        for _ in 0..count {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).await.unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let path = request_line.split(' ').nth(1).unwrap().to_string();
+            let (status, body) = routes
+                .get(path.as_str())
+                .map_or(("404 Not Found", "{}"), |body| ("200 OK", *body));
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            paths.push(path);
+        }
+        paths
+    }
+
+    #[tokio::test]
+    async fn deprecated_alias_is_offered_as_a_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("package.json"),
+            r#"{"devDependencies":{"vite":"npm:rolldown-vite@latest","pad":"npm:left-pad@1"}}"#,
+        )
+        .unwrap();
+        // An npm project: pnpm projects get pnpm's default release-age policy.
+        std::fs::write(
+            root.join("package-lock.json"),
+            r#"{"lockfileVersion":3,"packages":{
+                "node_modules/vite":{"name":"rolldown-vite","version":"7.3.1"},
+                "node_modules/pad":{"name":"left-pad","version":"1.3.0"}
+            }}"#,
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let registry = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(serve_paths(
+            listener,
+            HashMap::from([
+                (
+                    "/rolldown-vite/7.3.1",
+                    r#"{"version":"7.3.1","deprecated":"Migrate to Vite 8."}"#,
+                ),
+                ("/left-pad/1.3.0", r#"{"version":"1.3.0"}"#),
+                ("/vite/latest", r#"{"version":"8.4.4"}"#),
+            ]),
+            3,
+        ));
+        let adapter = JsTsAdapter::try_new().unwrap();
+        let report = adapter.check_outdated_at(root, &registry).await.unwrap();
+        let mut paths = server.await.unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            ["/left-pad/1.3.0", "/rolldown-vite/7.3.1", "/vite/latest"]
+        );
+
+        assert_eq!(report.dependencies.len(), 1, "{report:?}");
+        let vite = &report.dependencies[0];
+        assert_eq!(vite.name, "vite");
+        assert_eq!(vite.current_version, "rolldown-vite@7.3.1");
+        assert_eq!(vite.latest_version, "8.4.4");
+        assert_eq!(
+            vite.declaration.as_ref().unwrap().requirement,
+            "npm:rolldown-vite@latest"
+        );
+        assert_eq!(report.notices.len(), 1);
+        assert!(report.notices[0].contains("rolldown-vite@7.3.1"));
+        assert!(report.notices[0].contains("Migrate to Vite 8."));
+        // A maintained alias stays unsupported, as before.
+        assert_eq!(
+            report.issues,
+            ["package.json: unsupported package source for pad"]
+        );
     }
 
     #[test]

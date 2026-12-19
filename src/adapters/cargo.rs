@@ -102,6 +102,7 @@ impl CargoAdapter {
                             inherited: false,
                             requirement,
                         },
+                        replaces_alias: false,
                     }
                 })
                 .collect()
@@ -201,6 +202,7 @@ async fn workspace_candidates(
                     requirement: dep.req,
                     inherited,
                 },
+                replaces_alias: false,
             });
         }
     }

@@ -18,6 +18,11 @@ pub(super) struct Candidate {
     pub name: String,
     pub declaration: crate::models::Declaration,
     pub resolved: Option<String>,
+    /// The declaration is an alias to another, deprecated package
+    /// (`"vite": "npm:rolldown-vite@7"`), and `resolved` names that package
+    /// (`rolldown-vite@7.3.1`). Installing `name` replaces the alias, so it is
+    /// offered whatever version the alias resolved to.
+    pub replaces_alias: bool,
 }
 
 async fn query(client: Client, url: reqwest::Url, ecosystem: Ecosystem) -> Result<String> {
@@ -213,8 +218,9 @@ pub(super) async fn check(
                             .trim_start_matches(['^', '~', '='])
                             .to_owned()
                     });
-                    if Version::parse(&raw)
-                        .is_ok_and(|v| Version::parse(&latest).is_ok_and(|l| l <= v))
+                    if !candidate.replaces_alias
+                        && Version::parse(&raw)
+                            .is_ok_and(|v| Version::parse(&latest).is_ok_and(|l| l <= v))
                     {
                         return Ok(Outcome::UpToDate);
                     }
@@ -226,7 +232,8 @@ pub(super) async fn check(
                         &registry,
                         &candidate.name,
                         // Without a resolved version the declared minimum is
-                        // the floor: never offer something below it.
+                        // the floor: never offer something below it. Replacing
+                        // an alias switches packages, so neither applies.
                         candidate
                             .resolved
                             .clone()
@@ -234,6 +241,7 @@ pub(super) async fn check(
                                 requirement_floor(&candidate.declaration.requirement)
                                     .map(|v| v.to_string())
                             })
+                            .filter(|_| !candidate.replaces_alias)
                             .as_deref(),
                         &latest,
                         &policy,

@@ -2120,7 +2120,7 @@ impl App {
                         self.append_upgrade_log(t("scan_incomplete"), issue.clone());
                     }
                     for notice in &report.notices {
-                        self.append_upgrade_log(t("release_age_notices"), notice.clone());
+                        self.append_upgrade_log(t("scan_notices"), notice.clone());
                     }
                     self.scan_issues = report.issues;
                     self.scan_notices = report.notices;
