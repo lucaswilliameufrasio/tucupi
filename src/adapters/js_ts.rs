@@ -46,7 +46,10 @@ pub fn pnpm_layout(dir: &Path) -> Option<PnpmLayout> {
     let mut current = dir.parent();
     while let Some(candidate) = current {
         if candidate.join(PNPM_WORKSPACE).is_file() && candidate.join(PNPM_LOCK).is_file() {
-            return Some(PnpmLayout::Member(candidate.to_path_buf()));
+            // A package.json under the root but outside its `packages`
+            // patterns is not a workspace project: pnpm rejects `add` there.
+            return is_workspace_member(candidate, dir)
+                .then(|| PnpmLayout::Member(candidate.to_path_buf()));
         }
         if candidate.join(".git").exists() {
             return None;
@@ -54,6 +57,77 @@ pub fn pnpm_layout(dir: &Path) -> Option<PnpmLayout> {
         current = candidate.parent();
     }
     None
+}
+
+/// Whether `dir` matches the `packages` patterns of the workspace rooted at
+/// `root`. A workspace file without a `packages` key has no members besides
+/// the root; one whose list this reader cannot understand keeps every
+/// directory under the root as a member, as before patterns were read.
+fn is_workspace_member(root: &Path, dir: &Path) -> bool {
+    let Ok(rel) = dir.strip_prefix(root) else {
+        return false;
+    };
+    let Some(rel) = rel
+        .components()
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return true;
+    };
+    let rel = rel.join("/");
+    let Ok(text) = std::fs::read_to_string(root.join(PNPM_WORKSPACE)) else {
+        return true;
+    };
+    let Some(patterns) = workspace_patterns(&text) else {
+        return true;
+    };
+    // pnpm also takes micromatch extglobs, which globset would read literally.
+    let extglob = |p: &String| ["+(", "@(", "!(", "?(", "*("].iter().any(|m| p.contains(m));
+    if patterns.iter().any(extglob) {
+        return true;
+    }
+    let build = |negated: bool| {
+        let mut set = globset::GlobSetBuilder::new();
+        for pattern in &patterns {
+            let selected = if negated {
+                pattern.strip_prefix('!')
+            } else {
+                (!pattern.starts_with('!')).then_some(pattern.as_str())
+            };
+            let Some(pattern) = selected else {
+                continue;
+            };
+            let pattern = pattern.trim_start_matches("./").trim_end_matches('/');
+            let glob = globset::GlobBuilder::new(pattern)
+                .literal_separator(true)
+                .build()
+                .ok()?;
+            set.add(glob);
+        }
+        set.build().ok()
+    };
+    match (build(false), build(true)) {
+        (Some(include), Some(exclude)) => include.is_match(&rel) && !exclude.is_match(&rel),
+        _ => true,
+    }
+}
+
+/// Reads the `packages` list of a `pnpm-workspace.yaml`. `Some(vec![])`
+/// means there is no `packages` key; `None` means the file is not valid YAML
+/// or `packages` is not a list of strings.
+fn workspace_patterns(text: &str) -> Option<Vec<String>> {
+    let docs = yaml_rust2::YamlLoader::load_from_str(text).ok()?;
+    let Some(doc) = docs.first() else {
+        return Some(Vec::new());
+    };
+    match &doc["packages"] {
+        yaml_rust2::Yaml::BadValue | yaml_rust2::Yaml::Null => Some(Vec::new()),
+        yaml_rust2::Yaml::Array(items) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize, Debug)]
@@ -279,6 +353,11 @@ mod tests {
             Some(PnpmLayout::Member(root.to_path_buf()))
         );
 
+        // A package.json outside the `packages` patterns is not a member.
+        let outside = root.join("scripts/release");
+        std::fs::create_dir_all(&outside).unwrap();
+        assert_eq!(pnpm_layout(&outside), None);
+
         // A nested project with its own npm lockfile is independent.
         let npm = root.join("tools");
         std::fs::create_dir(&npm).unwrap();
@@ -289,6 +368,86 @@ mod tests {
         let nested = root.join("vendor/other");
         std::fs::create_dir_all(nested.join(".git")).unwrap();
         assert_eq!(pnpm_layout(&nested), None);
+    }
+
+    #[test]
+    fn workspace_membership_follows_the_packages_patterns() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::write(
+            root.join(PNPM_WORKSPACE),
+            "# shared\npackages:\n  - 'apps/*'\n  - \"packages/**\"\n  - '!**/fixtures/**'\n\nallowBuilds:\n  esbuild: false\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(PNPM_LOCK), "").unwrap();
+        let member = |rel: &str| {
+            let dir = root.join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            pnpm_layout(&dir) == Some(PnpmLayout::Member(root.to_path_buf()))
+        };
+        assert!(member("apps/web"));
+        assert!(!member("apps/web/src"));
+        assert!(member("packages/ui"));
+        assert!(member("packages/tools/cli"));
+        assert!(!member("packages/ui/fixtures/demo"));
+        assert!(!member("examples/demo"));
+
+        assert_eq!(
+            workspace_patterns("packages: ['a/*', \"b\"]\n"),
+            Some(vec!["a/*".to_string(), "b".to_string()])
+        );
+        assert_eq!(
+            workspace_patterns("packages: [\n  'apps/*',\n  'libs/*'\n  ]\n"),
+            Some(vec!["apps/*".to_string(), "libs/*".to_string()])
+        );
+        // js-yaml (pnpm) also takes a closing bracket in column 0; this
+        // parser rejects it, which keeps the previous member behaviour.
+        assert_eq!(workspace_patterns("packages: [\n  'apps/*'\n]\n"), None);
+        assert_eq!(
+            workspace_patterns("allowBuilds:\n  esbuild: true\n"),
+            Some(vec![])
+        );
+        assert_eq!(
+            workspace_patterns("packages: [\n  'apps/*', # apps\n  'libs/*'\n  ]\n"),
+            Some(vec!["apps/*".to_string(), "libs/*".to_string()])
+        );
+        assert_eq!(workspace_patterns("packages: apps/*\n"), None);
+    }
+
+    #[test]
+    fn workspace_membership_supports_braces_classes_and_unknown_forms() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::write(root.join(PNPM_LOCK), "").unwrap();
+        let member = |rel: &str| {
+            let dir = root.join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            pnpm_layout(&dir) == Some(PnpmLayout::Member(root.to_path_buf()))
+        };
+        std::fs::write(
+            root.join(PNPM_WORKSPACE),
+            "packages: ['{apps,libs}/*', 'web-[0-9]']\n",
+        )
+        .unwrap();
+        assert!(member("apps/web"));
+        assert!(member("libs/ui"));
+        assert!(member("web-1"));
+        assert!(!member("web-x"));
+        assert!(!member("docs/site"));
+
+        // Extglobs, which globset does not read, keep the old behaviour.
+        std::fs::write(root.join(PNPM_WORKSPACE), "packages: ['tools/+(a|b)']\n").unwrap();
+        assert!(member("docs/site"));
+
+        // A value this reader does not understand keeps the old behaviour.
+        std::fs::write(root.join(PNPM_WORKSPACE), "packages: apps/*\n").unwrap();
+        assert!(member("docs/site"));
+
+        // No packages key: the root is the only project.
+        std::fs::write(root.join(PNPM_WORKSPACE), "allowBuilds: {}\n").unwrap();
+        assert!(!member("apps/web"));
     }
 
     #[test]
