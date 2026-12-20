@@ -61,6 +61,8 @@ impl SelectionState {
 enum OperationKind {
     Upgrade,
     Audit,
+    /// `tucupi update --transitive` for the dependency's name.
+    Transitive,
 }
 
 #[derive(Clone, Copy)]
@@ -92,6 +94,10 @@ pub enum Modal {
         dep: Dependency,
         preview: crate::impact::ImpactPreview,
         scroll: u16,
+    },
+    /// Vulnerable transitive packages; Enter updates the one under `cursor`.
+    Transitive {
+        cursor: usize,
     },
     SecretInput {
         buffer: String,
@@ -166,6 +172,16 @@ pub enum AppEvent {
     UpgradeFinished(Result<(), String>),
     UpgradeLog(String, String),
     ImpactChecked(u64, Dependency, crate::impact::ImpactPreview),
+    TransitiveScanned(u64, crate::transitive::Scan),
+    TransitiveUpdated(Result<crate::transitive::UpdateReport, String>),
+}
+
+/// Background screening of the lockfile's transitive packages.
+#[derive(Debug, Clone)]
+pub enum TransitiveView {
+    Idle,
+    Scanning(u64),
+    Ready(crate::transitive::Scan),
 }
 
 pub struct App {
@@ -214,6 +230,8 @@ pub struct App {
     #[cfg(test)]
     pre_scan_test_observations: Option<Vec<Vec<Dependency>>>,
     pub toasts: Vec<Toast>,
+    pub transitive: TransitiveView,
+    next_transitive_attempt: u64,
     pub upgrade_logs: Vec<DependencyLog>,
     pub log_popup_open: bool,
     pub log_popup_tab: usize,
@@ -280,6 +298,8 @@ impl App {
             #[cfg(test)]
             pre_scan_test_observations: None,
             toasts: Vec::new(),
+            transitive: TransitiveView::Idle,
+            next_transitive_attempt: 0,
             upgrade_logs: Vec::new(),
             log_popup_open: false,
             log_popup_tab: 0,
@@ -1077,6 +1097,182 @@ impl App {
         }
     }
 
+    /// Screens the lockfile's transitive packages in the background. Skipped
+    /// outside a runtime (synchronous unit tests drive events directly).
+    fn start_transitive_scan(&mut self) {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return;
+        }
+        if crate::transitive::detect(&self.target_dir).is_none() {
+            self.transitive = TransitiveView::Idle;
+            return;
+        }
+        self.next_transitive_attempt = self.next_transitive_attempt.wrapping_add(1);
+        let attempt = self.next_transitive_attempt;
+        self.transitive = TransitiveView::Scanning(attempt);
+        let tx = self.event_tx.clone();
+        let dir = self.target_dir.clone();
+        let config = self.config.clone();
+        tokio::spawn(async move {
+            let scan = crate::transitive::scan(&dir, &config).await;
+            let _ = tx.send(AppEvent::TransitiveScanned(attempt, scan));
+        });
+    }
+
+    pub fn transitive_findings(&self) -> &[crate::transitive::Finding] {
+        match &self.transitive {
+            TransitiveView::Ready(scan) => &scan.findings,
+            _ => &[],
+        }
+    }
+
+    pub fn open_transitive(&mut self) {
+        if matches!(self.modal, Modal::None) {
+            self.modal = Modal::Transitive { cursor: 0 };
+        }
+    }
+
+    pub fn transitive_cursor_move(&mut self, down: bool) {
+        let len = self.transitive_findings().len();
+        if let Modal::Transitive { cursor } = &mut self.modal {
+            *cursor = if down {
+                (*cursor + 1).min(len.saturating_sub(1))
+            } else {
+                cursor.saturating_sub(1)
+            };
+        }
+    }
+
+    /// Queues `update --transitive` for the package under the cursor; it runs
+    /// through the same queue as upgrades, so it never overlaps one.
+    pub fn queue_transitive_selected(&mut self) {
+        let Modal::Transitive { cursor } = self.modal else {
+            return;
+        };
+        let Some(finding) = self.transitive_findings().get(cursor) else {
+            return;
+        };
+        if self.active_operation.is_some()
+            || !self.pending_operations.is_empty()
+            || (self.status != AppStatus::Ready
+                && !matches!(self.status, AppStatus::UpgradeFailed(_, _)))
+        {
+            self.push_toast(ToastKind::Info, t("transitive_busy").to_string());
+            return;
+        }
+        let dep = Dependency {
+            name: finding.name.clone(),
+            current_version: finding.version.clone(),
+            latest_version: String::new(),
+            ecosystem: Ecosystem::Npm,
+            declaration: None,
+            is_global: false,
+            origin: None,
+        };
+        self.modal = Modal::None;
+        self.pending_operations.push_back(QueuedOperation {
+            dep,
+            force: false,
+            kind: OperationKind::Transitive,
+        });
+        self.start_next_operation();
+    }
+
+    fn start_transitive_operation(&mut self, dep: Dependency) {
+        self.status = AppStatus::Upgrading(tf("transitive_updating", &[&dep.name]));
+        self.clear_upgrade_log(&dep.name);
+        self.log_popup_open = true;
+        if let Some(position) = self
+            .upgrade_logs
+            .iter()
+            .position(|log| log.name == dep.name)
+        {
+            self.log_popup_tab = position;
+        }
+        self.log_popup_scroll_back = 0;
+        let (line_tx, mut line_rx) = mpsc::unbounded_channel::<String>();
+        let log_tx = self.event_tx.clone();
+        let log_name = dep.name.clone();
+        tokio::spawn(async move {
+            while let Some(line) = line_rx.recv().await {
+                let _ = log_tx.send(AppEvent::UpgradeLog(log_name.clone(), line));
+            }
+        });
+        let tx = self.event_tx.clone();
+        let dir = self.target_dir.clone();
+        let config = self.config.clone();
+        tokio::spawn(async move {
+            let result = crate::transitive::update(&dir, &dep.name, &config, Some(line_tx))
+                .await
+                .map_err(|error| error.to_string());
+            let _ = tx.send(AppEvent::TransitiveUpdated(result));
+        });
+    }
+
+    fn finish_transitive_operation(
+        &mut self,
+        result: Result<crate::transitive::UpdateReport, String>,
+    ) {
+        let Some(operation) = self.active_operation.as_ref() else {
+            return;
+        };
+        if !matches!(operation.kind, OperationKind::Transitive) {
+            return;
+        }
+        let name = operation.dep.name.clone();
+        match result {
+            Ok(report) => {
+                let versions = tf(
+                    "transitive_versions",
+                    &[
+                        &report.package,
+                        &report.before.join(", "),
+                        &report.after.join(", "),
+                    ],
+                );
+                self.append_upgrade_log(&name, tf("transitive_command", &[&report.command]));
+                self.append_upgrade_log(&name, versions.clone());
+                for finding in &report.remaining {
+                    let ids: Vec<&str> = finding
+                        .vulnerabilities
+                        .iter()
+                        .map(|v| v.id.as_str())
+                        .collect();
+                    self.append_upgrade_log(
+                        &name,
+                        tf(
+                            "transitive_remaining",
+                            &[
+                                &format!("{}@{}", finding.name, finding.version),
+                                &ids.join(", "),
+                                &finding.dependents.join(", "),
+                            ],
+                        ),
+                    );
+                }
+                for issue in &report.issues {
+                    self.append_upgrade_log(&name, tf("transitive_issue", &[issue]));
+                }
+                if report.remaining.is_empty() && report.issues.is_empty() {
+                    self.push_toast(ToastKind::Success, versions);
+                } else {
+                    self.push_toast(
+                        ToastKind::Info,
+                        tf("transitive_toast_remaining", &[&versions]),
+                    );
+                }
+                self.status = AppStatus::UpgradeSuccess(name);
+                self.finish_operation(true);
+            }
+            Err(error) => {
+                self.append_upgrade_log(&name, error.clone());
+                self.push_toast(ToastKind::Error, tf("toast_upgrade_failed", &[&name]));
+                self.status = AppStatus::UpgradeFailed(name, error);
+                self.finish_operation(false);
+            }
+        }
+    }
+
     pub fn trigger_upgrade_selected(&mut self, force: bool) {
         self.queue_selected_operations(OperationKind::Upgrade, force);
     }
@@ -1134,6 +1330,7 @@ impl App {
         match operation.kind {
             OperationKind::Upgrade => self.start_upgrade_operation(operation.dep, operation.force),
             OperationKind::Audit => self.start_security_audit(operation.dep),
+            OperationKind::Transitive => self.start_transitive_operation(operation.dep),
         }
     }
 
@@ -1927,6 +2124,7 @@ impl App {
                     }
                     self.scan_issues = report.issues;
                     self.scan_notices = report.notices;
+                    self.start_transitive_scan();
                     self.handle_event(AppEvent::ScanFinished(
                         attempt,
                         Tab::Local,
@@ -2044,6 +2242,17 @@ impl App {
             AppEvent::UpgradeLog(name, line) => {
                 self.append_upgrade_log(&name, line);
             }
+            AppEvent::TransitiveScanned(attempt, scan) => {
+                if !matches!(self.transitive, TransitiveView::Scanning(current) if current == attempt)
+                {
+                    return;
+                }
+                for issue in &scan.issues {
+                    self.append_upgrade_log(t("transitive_title"), issue.clone());
+                }
+                self.transitive = TransitiveView::Ready(scan);
+            }
+            AppEvent::TransitiveUpdated(result) => self.finish_transitive_operation(result),
             AppEvent::UpgradeFinished(res) => match res {
                 Ok(_) => {
                     let name = self
@@ -2751,6 +2960,128 @@ mod tests {
         assert!(app.vuln_cache.is_empty());
         assert!(app.freshness_cache.is_empty());
         assert!(app.provenance_cache.is_empty());
+    }
+
+    fn transitive_finding(name: &str, version: &str) -> crate::transitive::Finding {
+        crate::transitive::Finding {
+            name: name.into(),
+            version: version.into(),
+            dependents: vec!["vitest".into()],
+            vulnerabilities: vec![VulnerabilityInfo {
+                id: "GHSA-test".into(),
+                summary: String::new(),
+                details: String::new(),
+                aliases: Vec::new(),
+                severity: None,
+                score: None,
+                sources: vec!["OSV".into()],
+            }],
+        }
+    }
+
+    #[test]
+    fn transitive_scan_results_from_an_older_attempt_are_ignored() {
+        let mut app = App::new(PathBuf::from("."), false);
+        app.transitive = TransitiveView::Scanning(2);
+        let scan = crate::transitive::Scan {
+            findings: vec![transitive_finding("vite", "5.4.21")],
+            checked: 10,
+            issues: Vec::new(),
+        };
+        app.handle_event(AppEvent::TransitiveScanned(1, scan.clone()));
+        assert!(app.transitive_findings().is_empty());
+        app.handle_event(AppEvent::TransitiveScanned(2, scan));
+        assert_eq!(app.transitive_findings().len(), 1);
+        app.open_transitive();
+        app.transitive_cursor_move(true);
+        assert!(matches!(app.modal, Modal::Transitive { cursor: 0 }));
+    }
+
+    #[test]
+    fn transitive_update_waits_for_the_current_operation() {
+        let mut app = App::new(PathBuf::from("."), false);
+        app.transitive = TransitiveView::Ready(crate::transitive::Scan {
+            findings: vec![transitive_finding("vite", "5.4.21")],
+            checked: 1,
+            issues: Vec::new(),
+        });
+        let dep = Dependency {
+            name: "other".into(),
+            current_version: "1".into(),
+            latest_version: "2".into(),
+            ecosystem: Ecosystem::Npm,
+            declaration: None,
+            is_global: false,
+            origin: None,
+        };
+        app.active_operation = Some(QueuedOperation {
+            dep,
+            force: false,
+            kind: OperationKind::Upgrade,
+        });
+        app.open_transitive();
+        app.queue_transitive_selected();
+        assert!(app.pending_operations.is_empty());
+        assert!(matches!(app.modal, Modal::Transitive { .. }));
+        assert_eq!(app.toasts.last().unwrap().message, t("transitive_busy"));
+    }
+
+    #[tokio::test]
+    async fn transitive_update_report_is_logged_and_remaining_versions_are_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new(dir.path().to_path_buf(), false);
+        let dep = Dependency {
+            name: "vite".into(),
+            current_version: "5.4.21".into(),
+            latest_version: String::new(),
+            ecosystem: Ecosystem::Npm,
+            declaration: None,
+            is_global: false,
+            origin: None,
+        };
+        app.active_operation = Some(QueuedOperation {
+            dep,
+            force: false,
+            kind: OperationKind::Transitive,
+        });
+        app.handle_event(AppEvent::TransitiveUpdated(Ok(
+            crate::transitive::UpdateReport {
+                package: "vite".into(),
+                manager: crate::transitive::Manager::Pnpm,
+                command: "pnpm update --no-save vite".into(),
+                before: vec!["5.4.21".into(), "7.3.1".into()],
+                after: vec!["5.4.21".into(), "7.3.8".into()],
+                remaining: vec![transitive_finding("vite", "5.4.21")],
+                issues: Vec::new(),
+            },
+        )));
+        assert!(app.active_operation.is_none());
+        assert_eq!(app.toasts.last().unwrap().kind, ToastKind::Info);
+        let log = app
+            .upgrade_logs
+            .iter()
+            .find(|log| log.name == "vite")
+            .unwrap();
+        assert!(log.lines.iter().any(|line| line.contains("5.4.21, 7.3.8")));
+        assert!(log.lines.iter().any(|line| line.contains("GHSA-test")));
+
+        app.active_operation = Some(QueuedOperation {
+            dep: Dependency {
+                name: "vite".into(),
+                current_version: "5.4.21".into(),
+                latest_version: String::new(),
+                ecosystem: Ecosystem::Npm,
+                declaration: None,
+                is_global: false,
+                origin: None,
+            },
+            force: false,
+            kind: OperationKind::Transitive,
+        });
+        app.handle_event(AppEvent::TransitiveUpdated(Err("restored".into())));
+        assert!(
+            matches!(&app.status, AppStatus::UpgradeFailed(name, error) if name == "vite" && error == "restored")
+        );
     }
 
     #[test]

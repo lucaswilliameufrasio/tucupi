@@ -333,7 +333,7 @@ fn glob(pattern: &str, text: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
-fn pinned_pnpm_version(dir: &Path) -> Option<Version> {
+pub(crate) fn pinned_pnpm_version(dir: &Path) -> Option<Version> {
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).ok()?).ok()?;
     let spec = manifest
