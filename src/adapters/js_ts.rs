@@ -216,8 +216,7 @@ impl JsTsAdapter {
                         )
                         .await;
                         match deprecation {
-                            Ok(Some(message)) => {
-                                let version = resolved.unwrap_or(target.version);
+                            Ok((version, Some(message))) => {
                                 report.notices.push(tf(
                                     "deprecated_alias",
                                     &[&name, &target.name, &version, &message],
@@ -233,7 +232,7 @@ impl JsTsAdapter {
                                     replaces_alias: true,
                                 });
                             }
-                            Ok(None) => report
+                            Ok((_, None)) => report
                                 .issues
                                 .push(format!("{filename}: unsupported package source for {name}")),
                             Err(error) => report
@@ -365,31 +364,151 @@ fn npm_alias(name: &str, requirement: &str) -> Option<NpmSpec> {
     (target.name != name && registry_name(name) && registry_name(&target.name)).then_some(target)
 }
 
-/// The registry's deprecation message for `name` at `version` (an exact
-/// version or a dist-tag), if any.
+/// The version `spec` stands for and the registry's deprecation message for
+/// it, if any. `spec` is the installed version when known, otherwise what the
+/// alias declares. The registry answers `/<name>/<version or tag>` directly;
+/// when it does not know the spec (a range), the package document gives the
+/// highest release in range.
 async fn deprecation(
     client: &Client,
     registry: &str,
     name: &str,
-    version: &str,
-) -> Result<Option<String>> {
-    let mut url = reqwest::Url::parse(registry)?;
-    url.path_segments_mut()
-        .map_err(|()| anyhow::anyhow!("registry URL cannot be a base"))?
-        .push(name)
-        .push(version);
+    spec: &str,
+) -> Result<(String, Option<String>)> {
+    let message = |doc: &serde_json::Value| {
+        doc.get("deprecated")
+            .and_then(|d| d.as_str())
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned)
+    };
+    let url = |segment: Option<&str>| -> Result<reqwest::Url> {
+        let mut url = reqwest::Url::parse(registry)?;
+        {
+            let mut segments = url
+                .path_segments_mut()
+                .map_err(|()| anyhow::anyhow!("registry URL cannot be a base"))?;
+            segments.push(name);
+            if let Some(segment) = segment {
+                segments.push(segment);
+            }
+        }
+        Ok(url)
+    };
+    // npm accepts a leading `v` on a version (`v1.2.3`).
+    let exact = semver::Version::parse(spec.strip_prefix('v').unwrap_or(spec))
+        .ok()
+        .map(|v| v.to_string());
+    let response = client
+        .get(url(Some(exact.as_deref().unwrap_or(spec)))?)
+        .send()
+        .await?;
+    if exact.is_some() || response.status() != reqwest::StatusCode::NOT_FOUND {
+        let body: serde_json::Value = response.error_for_status()?.json().await?;
+        let version = body
+            .get("version")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .or(exact)
+            .unwrap_or_else(|| spec.to_owned());
+        return Ok((version, message(&body)));
+    }
+    // Package documents can be large (and a private registry may ignore the
+    // abbreviated format), so this gets the packument timeout.
     let body: serde_json::Value = client
-        .get(url)
+        .get(url(None)?)
+        .timeout(super::registry::PACKUMENT_TIMEOUT)
+        .header(
+            reqwest::header::ACCEPT,
+            "application/vnd.npm.install-v1+json",
+        )
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
-    Ok(body
-        .get("deprecated")
-        .and_then(|d| d.as_str())
-        .filter(|d| !d.is_empty())
-        .map(str::to_owned))
+    let versions = body
+        .get("versions")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| anyhow::anyhow!("registry document without versions"))?;
+    let (version, doc) = versions
+        .iter()
+        .filter_map(|(v, doc)| Some((semver::Version::parse(v).ok()?, doc)))
+        // Pre-releases match only a range that names one, as in npm.
+        .filter(|(v, _)| npm_range_matches(spec, v))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .ok_or_else(|| anyhow::anyhow!("no release of {name} matches {spec}"))?;
+    Ok((version.to_string(), message(doc)))
+}
+
+/// Whether `version` satisfies an npm range: `^7`, `7.x`, `7.1`, `>=7 <8`,
+/// `1.0.0 - 2.0.0` and alternatives joined by `||`. A form this reader does
+/// not understand matches nothing.
+fn npm_range_matches(range: &str, version: &semver::Version) -> bool {
+    // One npm comparator in the `semver` crate's syntax. A bare partial
+    // version is an x-range in npm (`7.1` is 7.1.x) but a caret in the crate,
+    // so it gets `=`, which the crate reads as the x-range. npm also accepts
+    // a `v` before any version.
+    let comparator = |token: &str| {
+        let split = token
+            .find(|c: char| !matches!(c, '<' | '>' | '=' | '^' | '~'))
+            .unwrap_or(token.len());
+        let (operator, version) = token.split_at(split);
+        // `~>` is npm's alternative spelling of `~`.
+        let operator = if operator == "~>" { "~" } else { operator };
+        let version = version.strip_prefix('v').unwrap_or(version);
+        // Only the numeric core can hold a wildcard: `1.0.0-next.1` is exact.
+        let core = version.split(['-', '+']).next().unwrap_or(version);
+        let wildcard =
+            core.is_empty() || core.split('.').any(|part| matches!(part, "x" | "X" | "*"));
+        if operator.is_empty()
+            && core
+                .split('.')
+                .next()
+                .is_some_and(|major| matches!(major, "" | "x" | "X" | "*"))
+        {
+            // `x`, `x.x`, `*.x`: any version.
+            "*".to_string()
+        } else if operator.is_empty() && !wildcard {
+            format!("={version}")
+        } else {
+            format!("{operator}{version}")
+        }
+    };
+    range.split("||").any(|alternative| {
+        let alternative = alternative.trim();
+        let comparators: Vec<String> = match alternative.split_once(" - ") {
+            Some((low, high)) => vec![
+                comparator(&format!(">={}", low.trim())),
+                comparator(&format!("<={}", high.trim())),
+            ],
+            None => {
+                let mut tokens = Vec::new();
+                let mut operator = String::new();
+                for token in alternative.split_whitespace() {
+                    if token
+                        .chars()
+                        .all(|c| matches!(c, '<' | '>' | '=' | '^' | '~'))
+                    {
+                        operator.push_str(token);
+                    } else {
+                        tokens.push(comparator(&(std::mem::take(&mut operator) + token)));
+                    }
+                }
+                // An operator with no version (`^`, `>=1 <`) is malformed.
+                if !operator.is_empty() {
+                    return false;
+                }
+                tokens
+            }
+        };
+        // Only an empty alternative means any version, as `*` does.
+        let joined = if comparators.is_empty() {
+            "*".to_string()
+        } else {
+            comparators.join(", ")
+        };
+        semver::VersionReq::parse(&joined).is_ok_and(|req| req.matches(version))
+    })
 }
 
 fn registry_name(name: &str) -> bool {
@@ -650,6 +769,119 @@ mod tests {
         paths
     }
 
+    /// The fake registry listens on 127.0.0.1; a configured HTTP proxy must
+    /// not intercept it.
+    fn local_adapter() -> JsTsAdapter {
+        JsTsAdapter {
+            client: Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn unresolved_alias_range_reports_the_release_it_stands_for() {
+        let dir = tempfile::tempdir().unwrap();
+        // No lockfile and no node_modules: only the declared range is known,
+        // written with npm's optional `v`.
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"devDependencies":{"vite":"npm:rolldown-vite@v7","old":"npm:old-lib@v1-lts"}}"#,
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let registry = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(serve_paths(
+            listener,
+            HashMap::from([
+                (
+                    "/rolldown-vite",
+                    r#"{"versions":{"7.2.0":{"deprecated":"old"},"7.3.1":{"deprecated":"Migrate to Vite 8."},"8.0.0-beta.1":{},"6.0.0":{}}}"#,
+                ),
+                ("/vite/latest", r#"{"version":"8.4.4"}"#),
+                (
+                    "/old-lib/v1-lts",
+                    r#"{"version":"1.4.0","deprecated":"Use old-lib 2."}"#,
+                ),
+                ("/old/latest", r#"{"version":"3.0.0"}"#),
+            ]),
+            5,
+        ));
+        let report = local_adapter()
+            .check_outdated_at(dir.path(), &registry)
+            .await
+            .unwrap();
+        let mut paths = server.await.unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [
+                "/old-lib/v1-lts",
+                "/old/latest",
+                "/rolldown-vite",
+                "/rolldown-vite/v7",
+                "/vite/latest"
+            ]
+        );
+        assert_eq!(report.notices.len(), 2, "{report:?}");
+        let notices = report.notices.join("\n");
+        assert!(notices.contains("rolldown-vite@7.3.1"), "{report:?}");
+        // The registry resolves a tag itself, whatever it looks like; only
+        // the range (unknown to /<name>/<spec>) needed the package document.
+        assert!(notices.contains("old-lib@1.4.0"), "{report:?}");
+        let vite = report
+            .dependencies
+            .iter()
+            .find(|d| d.name == "vite")
+            .unwrap();
+        assert_eq!(vite.current_version, "rolldown-vite@7.3.1");
+    }
+
+    #[test]
+    fn npm_ranges_match_like_npm() {
+        let v = |s: &str| semver::Version::parse(s).unwrap();
+        for (range, version, expected) in [
+            ("^7", "7.3.1", true),
+            ("7", "7.9.0", true),
+            ("7.x", "7.0.1", true),
+            ("~7.1", "7.2.0", false),
+            (">=7 <8", "7.5.0", true),
+            (">= 7 < 8", "8.0.0", false),
+            ("1.0.0 - 2.0.0", "2.0.0", true),
+            ("^6 || ^7", "7.0.0", true),
+            ("*", "1.2.3", true),
+            ("^7", "8.0.0", false),
+            ("^7", "7.4.0-beta.1", false),
+            ("^8.0.0-beta.1", "8.0.0-beta.2", true),
+            ("7.1", "7.1.9", true),
+            ("7.1", "7.2.0", false),
+            ("1.2.3", "1.2.4", false),
+            (">=v7 <v8", "7.1.0", true),
+            ("^v7", "7.1.0", true),
+            ("1.0.0 - v2.0", "2.0.5", true),
+            ("1.0.0 - 2.0", "2.1.0", false),
+            ("1.0.0-next.1 || 0.9.0", "1.9.0", false),
+            ("1.0.0-next.1 || 0.9.0", "1.0.0-next.1", true),
+            ("~>1.2", "1.2.5", true),
+            ("~>1.2", "1.3.0", false),
+            ("^", "1.0.0", false),
+            (">=1 <", "1.0.0", false),
+            ("", "1.0.0", true),
+            ("x.x", "3.1.0", true),
+            ("*.x", "3.1.0", true),
+        ] {
+            assert_eq!(
+                npm_range_matches(range, &v(version)),
+                expected,
+                "{range} {version}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn deprecated_alias_is_offered_as_a_replacement() {
         let dir = tempfile::tempdir().unwrap();
@@ -684,7 +916,7 @@ mod tests {
             ]),
             3,
         ));
-        let adapter = JsTsAdapter::try_new().unwrap();
+        let adapter = local_adapter();
         let report = adapter.check_outdated_at(root, &registry).await.unwrap();
         let mut paths = server.await.unwrap();
         paths.sort();

@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 
 const MAX_REQUESTS: usize = 8;
 /// Full npm packuments can be tens of megabytes (vite's is ~40 MB).
-const PACKUMENT_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const PACKUMENT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) struct Candidate {
     pub name: String,
