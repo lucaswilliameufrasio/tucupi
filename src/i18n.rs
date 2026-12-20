@@ -48,9 +48,10 @@ fn pt_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("config_status_unavailable", "chaveiro do sistema indisponível; não configurada");
         m.insert("pip_plan", "Alterações previstas pelo pip (auditoria OSV da prévia):");
         m.insert("scan_incomplete", "Varredura incompleta");
-        m.insert("release_age_notices", "Idade mínima de publicação (pnpm)");
+        m.insert("scan_notices", "Avisos da verificação");
         m.insert("release_age_older", "{0}: {1} foi publicada há {2}, menos que o minimumReleaseAge ({3} min); oferecendo {4}");
         m.insert("release_age_held", "{0}: {1} foi publicada há {2}, menos que o minimumReleaseAge ({3} min), e nenhuma versão mais nova que a atual já cumpre a idade");
+        m.insert("deprecated_alias", "{0} é um alias para {1}@{2}, que está descontinuado: \"{3}\". Atualizar {0} troca o alias pelo pacote {0}.");
         m.insert("cli_help", "🍵 TUCUPI\n\nUSO:\n  tucupi [opções] [diretório]\n  tucupi config <comando>\n  tucupi check --format json [diretório]\n  tucupi update --transitive <pacote> [diretório]\n\nOPÇÕES:\n  -g, --global        Abrir na aba de pacotes globais\n  -i, --interactive   Abrir modo interativo em lote\n  -V, --version       Mostrar a versão instalada\n  -h, --help          Mostrar esta ajuda\n\n  diretório           Diretório do projeto (padrão: diretório atual)\n\nCONFIGURAÇÃO:\n  tucupi config set-nvd-key     Salvar a chave da API NVD no chaveiro do sistema\n  tucupi config remove-nvd-key  Remover a chave da API NVD salva\n  tucupi config status          Mostrar onde a chave está armazenada, sem revelar seu valor\n\nEXEMPLOS:\n  tucupi               Verificar diretório atual e abrir a interface\n  tucupi -g            Abrir na aba global\n  tucupi -i            Abrir modo interativo\n  tucupi /caminho/proj  Verificar um projeto\n  tucupi -i /caminho   Modo interativo em um diretório\n  tucupi config set-nvd-key\n  tucupi update --transitive vite  Atualizar o vite transitivo dentro das faixas declaradas");
         m.insert("title", " 🍵 TUCUPI :: Guardião e Atualizador de Dependências ");
         m.insert("tab_local", " [1] Projeto Local ({0}) ");
@@ -347,9 +348,10 @@ fn en_strings() -> &'static HashMap<&'static str, &'static str> {
         m.insert("config_status_unavailable", "system keychain unavailable; not configured");
         m.insert("pip_plan", "Predicted pip changes (OSV audit of preview):");
         m.insert("scan_incomplete", "Incomplete scan");
-        m.insert("release_age_notices", "Minimum release age (pnpm)");
+        m.insert("scan_notices", "Scan notices");
         m.insert("release_age_older", "{0}: {1} was published {2} ago, under the minimumReleaseAge ({3} min); offering {4}");
         m.insert("release_age_held", "{0}: {1} was published {2} ago, under the minimumReleaseAge ({3} min), and no release newer than the installed one is old enough yet");
+        m.insert("deprecated_alias", "{0} is an alias for {1}@{2}, which is deprecated: \"{3}\". Updating {0} replaces the alias with the {0} package.");
         m.insert("cli_help", "🍵 TUCUPI\n\nUSAGE:\n  tucupi [options] [directory]\n  tucupi config <command>\n  tucupi check --format json [directory]\n  tucupi update --transitive <package> [directory]\n\nOPTIONS:\n  -g, --global        Start on the Global Packages tab\n  -i, --interactive   Open interactive batch mode (npm-check style)\n  -V, --version       Show the installed version\n  -h, --help          Show this help message\n\n  directory           Target project directory (default: current dir)\n\nCONFIG:\n  tucupi config set-nvd-key     Store the NVD API key in the system keychain\n  tucupi config remove-nvd-key  Remove the stored NVD API key\n  tucupi config status          Show where the NVD API key is stored (never its value)\n\nEXAMPLES:\n  tucupi               Scan current directory and open TUI\n  tucupi -g            Open TUI on Global tab\n  tucupi -i            Interactive batch mode\n  tucupi /path/to/proj  Scan a specific project\n  tucupi -i /path       Interactive mode in a specific directory\n  tucupi config set-nvd-key\n  tucupi update --transitive vite  Update transitive vite within the declared ranges");
         m.insert("title", " 🍵 TUCUPI :: Concurrent Dependency Guard & Upgrader ");
         m.insert("tab_local", " [1] Local Project ({0}) ");
