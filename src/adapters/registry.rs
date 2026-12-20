@@ -10,7 +10,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use tokio::task::JoinSet;
 
-const MAX_REQUESTS: usize = 8;
+pub(super) const MAX_REQUESTS: usize = 8;
 /// Full npm packuments can be tens of megabytes (vite's is ~40 MB).
 pub(super) const PACKUMENT_TIMEOUT: Duration = Duration::from_secs(60);
 
