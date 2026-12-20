@@ -164,6 +164,7 @@ impl JsTsAdapter {
         let mut requirements = HashMap::new();
         let mut report = super::ScanReport::default();
         let mut candidates = Vec::new();
+        let mut aliases = Vec::new();
         let npm_lock = read_lock(
             dir,
             &["npm-shrinkwrap.json", "package-lock.json"],
@@ -208,37 +209,13 @@ impl JsTsAdapter {
                             &mut report.issues,
                         )
                         .await;
-                        let deprecation = deprecation(
-                            &self.client,
-                            registry,
-                            &target.name,
-                            resolved.as_deref().unwrap_or(&target.version),
-                        )
-                        .await;
-                        match deprecation {
-                            Ok((version, Some(message))) => {
-                                report.notices.push(tf(
-                                    "deprecated_alias",
-                                    &[&name, &target.name, &version, &message],
-                                ));
-                                candidates.push(super::registry::Candidate {
-                                    resolved: Some(format!("{}@{version}", target.name)),
-                                    name,
-                                    declaration: crate::models::Declaration {
-                                        requirement,
-                                        manifest: filename.into(),
-                                        inherited: false,
-                                    },
-                                    replaces_alias: true,
-                                });
-                            }
-                            Ok((_, None)) => report
-                                .issues
-                                .push(format!("{filename}: unsupported package source for {name}")),
-                            Err(error) => report
-                                .issues
-                                .push(format!("{} ({filename}): {error:#}", target.name)),
-                        }
+                        let spec = resolved.unwrap_or_else(|| target.version.clone());
+                        aliases.push(AliasLookup {
+                            name,
+                            requirement,
+                            package: target.name,
+                            spec,
+                        });
                         continue;
                     }
                 }
@@ -282,6 +259,8 @@ impl JsTsAdapter {
                 break;
             }
         }
+        self.check_aliases(registry, aliases, &mut candidates, &mut report)
+            .await;
         super::registry::check(
             &self.client,
             registry,
@@ -292,6 +271,104 @@ impl JsTsAdapter {
         )
         .await;
         Ok(report)
+    }
+}
+
+/// An `npm:` alias whose target is checked for deprecation.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct AliasLookup {
+    /// Name declared in package.json.
+    name: String,
+    requirement: String,
+    /// The aliased package.
+    package: String,
+    /// Installed version, or the declared version or range.
+    spec: String,
+}
+
+/// The version an alias stands for and its deprecation message, if any.
+type Deprecation = (String, Option<String>);
+
+impl JsTsAdapter {
+    /// Asks the registry whether each aliased package is deprecated, at most
+    /// `MAX_REQUESTS` at a time, as the registry check does; a lookup that has
+    /// to read a package document can take a while. A deprecated alias
+    /// becomes a replacement candidate.
+    async fn check_aliases(
+        &self,
+        registry: &str,
+        mut aliases: Vec<AliasLookup>,
+        candidates: &mut Vec<super::registry::Candidate>,
+        report: &mut super::ScanReport,
+    ) {
+        const FILENAME: &str = "package.json";
+        aliases.sort();
+        let mut results: Vec<Option<Result<Deprecation>>> =
+            (0..aliases.len()).map(|_| None).collect();
+        let mut pending = aliases.iter().enumerate();
+        let mut tasks = tokio::task::JoinSet::new();
+        loop {
+            while tasks.len() < super::registry::MAX_REQUESTS {
+                let Some((index, alias)) = pending.next() else {
+                    break;
+                };
+                let (client, registry, package, spec) = (
+                    self.client.clone(),
+                    registry.to_owned(),
+                    alias.package.clone(),
+                    alias.spec.clone(),
+                );
+                tasks.spawn(async move {
+                    (
+                        index,
+                        deprecation(&client, &registry, &package, &spec).await,
+                    )
+                });
+            }
+            let Some(joined) = tasks.join_next().await else {
+                break;
+            };
+            // A task that panicked has no index; its alias stays without a
+            // result and is reported by name below.
+            if let Ok((index, result)) = joined {
+                results[index] = Some(result);
+            }
+        }
+        for (alias, result) in aliases.into_iter().zip(results) {
+            let AliasLookup {
+                name,
+                requirement,
+                package,
+                ..
+            } = alias;
+            match result {
+                Some(Ok((version, Some(message)))) => {
+                    report.notices.push(tf(
+                        "deprecated_alias",
+                        &[&name, &package, &version, &message],
+                    ));
+                    candidates.push(super::registry::Candidate {
+                        resolved: Some(format!("{package}@{version}")),
+                        name,
+                        declaration: crate::models::Declaration {
+                            requirement,
+                            manifest: FILENAME.into(),
+                            inherited: false,
+                        },
+                        replaces_alias: true,
+                    });
+                }
+                Some(Ok((_, None))) => report
+                    .issues
+                    .push(format!("{FILENAME}: unsupported package source for {name}")),
+                Some(Err(error)) => report
+                    .issues
+                    .push(format!("{package} ({FILENAME}): {error:#}")),
+                None => report.issues.push(format!(
+                    "{package} ({FILENAME}): the deprecation lookup did not finish"
+                )),
+            }
+        }
     }
 }
 
@@ -374,7 +451,7 @@ async fn deprecation(
     registry: &str,
     name: &str,
     spec: &str,
-) -> Result<(String, Option<String>)> {
+) -> Result<Deprecation> {
     let message = |doc: &serde_json::Value| {
         doc.get("deprecated")
             .and_then(|d| d.as_str())
